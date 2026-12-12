@@ -12,7 +12,7 @@ const TOOLS: Tool[] = [
   {
     name: "dragon_run",
     description:
-      "Start or continue a persistent named Codex session (Dragon) asynchronously. If the named dragon already exists, resumes its threadId by default; pass fresh=true to start a clean thread while preserving previous threadIds in history. Inherits full-access automatically when host Antigravity runs with --dangerously-skip-permissions.",
+      "Start or continue a persistent named Codex session (Dragon) asynchronously. If the named dragon already exists, resumes its threadId by default; pass fresh=true to start a clean thread while preserving previous threadIds in history. Set sandbox=read-only explicitly for each read-only turn, including resumes.",
     inputSchema: {
       type: "object",
       properties: {
@@ -44,7 +44,7 @@ const TOOLS: Tool[] = [
           type: "string",
           enum: ["read-only", "workspace-write", "full-access"],
           description:
-            "Optional sandbox override. Omit to inherit from host Antigravity (full-access when AGY has --dangerously-skip-permissions, otherwise workspace-write).",
+            "Overrides CRD_DEFAULT_SANDBOX and host defaults for this turn only. Use read-only explicitly for audits.",
         },
         model: {
           type: "string",
@@ -69,7 +69,7 @@ const TOOLS: Tool[] = [
   {
     name: "dragon_wait",
     description:
-      "Zero-token wait for one or more running dragons to finish. Streams live progress to the status bar and returns an objective Ground-Truth Header (exitCode, duration, git diff stat, contextTokens, compactions, threadId) plus the dragon's reply. Never kills a dragon on timeout.",
+      "Wait for one or more dragons. Returns status, elapsed time, context usage and the reply. A timeout leaves unfinished runs active.",
     inputSchema: {
       type: "object",
       properties: {
@@ -113,7 +113,7 @@ const TOOLS: Tool[] = [
   {
     name: "dragon_status",
     description:
-      "Inspect all dragons in this workspace (omit name) or one dragon's detailed state: active status, idleSeconds, context token usage, compaction count, thread history, codex resume command, and optional full git diff. Do not poll this in a loop—use dragon_wait to wait.",
+      "List dragons or inspect one by name for context, logs and resume details. Set includeHistory to see past thread IDs. Use dragon_wait for waiting.",
     inputSchema: {
       type: "object",
       properties: {
@@ -129,9 +129,9 @@ const TOOLS: Tool[] = [
           type: "boolean",
           description: "List dragons across all workspaces (when name omitted).",
         },
-        includeDiff: {
+        includeHistory: {
           type: "boolean",
-          description: "Include full working-tree git diff (when name given).",
+          description: "Show archived thread IDs for the named dragon (default false).",
         },
         maxOutputChars: {
           type: "number",
@@ -260,10 +260,7 @@ async function main(): Promise<void> {
             typeof args.allWorkspaces === "boolean"
               ? args.allWorkspaces
               : undefined,
-          includeDiff:
-            typeof args.includeDiff === "boolean"
-              ? args.includeDiff
-              : undefined,
+          includeHistory: args.includeHistory === true,
           maxOutputChars:
             typeof args.maxOutputChars === "number"
               ? args.maxOutputChars

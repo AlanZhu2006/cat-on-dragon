@@ -8,35 +8,24 @@ description: >-
   long-running loops driven by Antigravity's native schedule.
 ---
 
-# Cat on Dragon (`dragon_*`)
+# Cat on Dragon
 
-Let Antigravity hold the reins while Codex pulls the heavy plow.
+## Start or continue
 
-## The Four Verbs
+`dragon_run(name, prompt, ...)` starts a turn in the current Git repository or working directory. A name resumes its thread in that workspace. Use `fresh: true` to archive the current thread and start over, or `resumeThreadId` to adopt an existing thread.
 
-1. **`dragon_run(name, prompt, ...)`**
-   - Creates a persistent named Dragon (scoped to the current Git repo / `cwd`) or resumes its existing `threadId`.
-   - Pass `fresh: true` to start a clean Codex thread under the same name (the previous `threadId` is preserved in `history`).
-   - Pass `resumeThreadId` to adopt and resume an existing external Codex session under a Dragon name.
-   - Pass `reasoningEffort` (`"medium"` / `"high"` / `"xhigh"`) when a turn needs deeper reasoning or faster iteration.
-   - Pass `worktree: true` on a new Dragon to give it an isolated Git worktree (never auto-deleted unless you pass `cleanupWorktree: true` to `dragon_stop`).
-   - **Sandbox inheritance**: omit `sandbox` to inherit from host Antigravity (`full-access` when AGY runs with `--dangerously-skip-permissions`, otherwise `workspace-write`). Override per call (e.g. `sandbox: "read-only"` for an independent audit).
+- Set `sandbox: "read-only"` explicitly on every read-only turn, including resumes. Each call resolves permissions independently, in order from explicit setting to `CRD_DEFAULT_SANDBOX` to the host default. Check the reported permission.
+- Omit `reasoningEffort` for the configured default. Override with `medium`, `high` or `xhigh` as needed.
+- Use `worktree: true` on a new Dragon for an isolated Git checkout.
 
-2. **`dragon_wait(names, toolSummary, mode?, timeoutSeconds?)`**
-   - Zero-token background wait for one or more Dragons (`mode: "all"` or `"any"`).
-   - Streams live step/activity progress to the status bar; never kills a Dragon on timeout.
-   - Returns an objective **Ground-Truth Header** (`exitCode`, `duration`, `steps`, `changedFiles`, `git diff --stat`, `contextTokens`, `compactions`, `threadId`, log path) plus the Dragon's reply.
+## Wait and recover
 
-3. **`dragon_status(name?, includeDiff?, allWorkspaces?)`**
-   - Lists Dragons in the workspace or inspects one Dragon's live `idleSeconds`, context token usage, thread history, `codex resume <threadId>` command, and optional full `git diff`.
-   - Do not poll this in a loop—use `dragon_wait`.
+Use `dragon_wait(names, toolSummary, mode?, timeoutSeconds?)` for background waits. The default waits for all runs. With `mode: "any"`, other runs may still be active. After a timeout, wait again on the same names. Avoid polling.
 
-4. **`dragon_stop(name, remove?, cleanupWorktree?)`**
-   - Stops an active turn, and optionally removes the Dragon record or cleans up its isolated worktree.
+`dragon_status()` lists the workspace. Pass `allWorkspaces: true` to list all workspaces. Pass a name for run details, cache usage, logs and the resume command. Add `includeHistory: true` for archived thread IDs.
 
-## Patterns That Work Well
+When external work outlives a turn, track the original job ID with the available job waiter or scheduler. Check the job and its outputs before resubmitting.
 
-- **When to call a Dragon**: reach for Codex on hard/complex problems, multi-file engineering, deep debugging, or whenever an independent second opinion / code review is valuable. Handle simple 1-step lookups or tiny edits directly.
-- **Independent cross-check**: on tricky repositories, reading key files yourself and letting the Dragon read independently gives genuine two-model verification.
-- **Managing Dragon context**: watch `contextTokens` and `compactions` in the Ground-Truth Header. Keep resuming while continuity helps; flip `fresh: true` (or spawn a fresh `read-only` Dragon) when context gets bloated or you want an unbiased critique.
-- **Long-running / overnight loops**: run a Dragon, wait with `dragon_wait` (or pair with Antigravity's native `schedule` for periodic check-ins), review actual diffs/metrics between stages, and decide whether to continue, pivot, or stop.
+## Stop
+
+`dragon_stop(name)` stops the active turn. Use `remove: true` to delete its record and `cleanupWorktree: true` to remove the isolated worktree only when its contents are no longer needed.

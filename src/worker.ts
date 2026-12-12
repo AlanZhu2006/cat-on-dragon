@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline";
-import { captureGitSnapshot, computeGitDiffSummary } from "./git.ts";
 import {
   loadDragon,
   loadRun,
@@ -62,7 +61,6 @@ export function buildCodexArgs(spec: WorkerSpec): string[] {
 function finalizeRun(
   spec: WorkerSpec,
   run: RunRecord,
-  preSnapshot: ReturnType<typeof captureGitSnapshot>,
   status: RunRecord["status"],
   exitCode: number | null,
   error?: string
@@ -81,13 +79,6 @@ function finalizeRun(
     } catch {
       // ignore
     }
-  }
-
-  // Ground-truth git diff summary
-  const gitSummary = computeGitDiffSummary(spec.cwd, preSnapshot);
-  if (gitSummary.isGitRepo) {
-    run.changedFiles = gitSummary.changedFiles;
-    run.diffStat = gitSummary.diffStat;
   }
 
   // Enrich with native Codex rollout metrics (compactions & latest token count)
@@ -148,7 +139,6 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
-  const preSnapshot = captureGitSnapshot(spec.cwd);
   run.workerPid = process.pid;
   run.status = "running";
   run.lastEvent = "spawning codex";
@@ -274,7 +264,6 @@ async function main(): Promise<void> {
     finalizeRun(
       spec,
       run,
-      preSnapshot,
       "failed",
       null,
       `Failed to spawn "${spec.codexBin}": ${err.message}`
@@ -306,7 +295,7 @@ async function main(): Promise<void> {
       }
     }
 
-    finalizeRun(spec, run, preSnapshot, status, code, errMsg);
+    finalizeRun(spec, run, status, code, errMsg);
     process.exit(status === "completed" ? 0 : 1);
   });
 }

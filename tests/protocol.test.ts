@@ -50,6 +50,9 @@ console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 500,
       "dragon_stop",
       "dragon_wait",
     ]);
+    const status = listed.tools.find((t) => t.name === "dragon_status")!;
+    assert.ok(status.inputSchema.properties?.includeHistory);
+    assert.equal(status.inputSchema.properties?.includeDiff, undefined);
     // Ensure no tool puts toolSummary in required (Antigravity auto-appends it)
     for (const tool of listed.tools) {
       const req = (tool.inputSchema.required ?? []) as string[];
@@ -75,7 +78,15 @@ console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 500,
     const waitText = (waitRes.content as Array<{ text: string }>)[0].text;
     assert.match(waitText, /COMPLETED/);
     assert.match(waitText, /echo:hello dragon/);
-    assert.match(waitText, /tid-proto-1/);
+    assert.doesNotMatch(waitText, /tid-proto-1|Logs|events\.jsonl|codex resume|Workspace/);
+    assert.match(waitText, /context=500 .*compactions=0/);
+    const details = await client.callTool({
+      name: "dragon_status",
+      arguments: { cwd: tmp, name: "scout" },
+    });
+    const detailText = (details.content as Array<{ text: string }>)[0].text;
+    assert.match(detailText, /codex resume tid-proto-1/);
+    assert.match(detailText, /events\.jsonl/);
 
     const statusRes = await client.callTool({
       name: "dragon_status",

@@ -25,8 +25,10 @@ Most multi-agent plugins either wrap Codex as a stateless one-shot tool (losing 
 
 1. **One conversational partner**: you only talk to Antigravity; Codex stays behind a tiny 4-verb control plane.
 2. **Named, persistent Dragons**: each Dragon remembers its Codex `threadId` across turns—and Antigravity decides freely when to `resume`, start `fresh` (keeping old `threadId`s in history), adopt an existing external thread (`resumeThreadId`), or spin up a read-only Dragon for review.
-3. **Facts, not handcuffs**: no domain-specific rules, no forced rubrics, no auto-killing on idle, no auth/provider lock-in. Instead, every finished turn returns an objective **Ground-Truth Header** (`exitCode`, `duration`, `git diff --stat`, `contextTokens`, `compactions`, `threadId`) so the Cat sees reality, not just the Dragon's summary.
-4. **Automatic host permission inheritance**: if Antigravity runs with `--dangerously-skip-permissions`, Dragons automatically inherit `full-access` (`--dangerously-bypass-approvals-and-sandbox`). Otherwise they default safely to `workspace-write`, with per-call overrides (e.g. `sandbox: "read-only"`).
+3. **Compact replies**: `dragon_wait` returns status, duration, context size, compactions and the reply. Use `dragon_status` for diagnostics. Verify changes directly in the workspace.
+4. **Per-turn permissions**: explicit `sandbox` takes precedence over `CRD_DEFAULT_SANDBOX`, then host defaults apply. Set `sandbox: "read-only"` on each audit turn, including resumes.
+
+The plugin bundles [collaboration principles](rules/AGENTS.md) and a [tool guide](skills/cat-on-dragon/SKILL.md). Maintain both here. No separate user rule is required.
 5. **Detached durability & native scheduling**: Dragons run in detached worker processes that survive MCP reconnects. Wait with zero-token `dragon_wait`, and pair with Antigravity's native `schedule` for multi-stage or overnight loops.
 
 ---
@@ -44,8 +46,8 @@ Most multi-agent plugins either wrap Codex as a stateless one-shot tool (losing 
 | Tool | Purpose |
 |---|---|
 | `dragon_run` | Start or continue a named Dragon asynchronously (`resume` by default; `fresh: true` archives the old `threadId` and starts clean; `resumeThreadId` adopts an external Codex thread; optional `reasoningEffort`, `model`, `sandbox`, `worktree`). |
-| `dragon_wait` | Zero-token background wait on one or more Dragons (`mode: "all" \| "any"`, default 15m, max 60m). Streams live status-bar progress and returns the Ground-Truth Header + concise reply. |
-| `dragon_status` | List Dragons in the workspace or inspect one Dragon's live `idleSeconds`, context tokens, compactions, thread history, `codex resume` command, and optional `git diff`. |
+| `dragon_wait` | Zero-token background wait on one or more Dragons (`mode: "all" \| "any"`, default 15m, max 60m). Streams live status-bar progress and returns run details and the reply. |
+| `dragon_status` | List Dragons or inspect a named run for context, cache usage, logs and the resume command. Use `includeHistory: true` for previous thread IDs. |
 | `dragon_stop` | Stop an active turn, and optionally remove the Dragon or clean up its isolated worktree. |
 
 ---

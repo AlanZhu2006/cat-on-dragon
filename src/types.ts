@@ -68,8 +68,6 @@ export interface RunRecord {
   cachedInputTokens?: number;
   outputTokens?: number;
   compactions: number;
-  changedFiles?: number;
-  diffStat?: string;
   lastAgentMessage?: string;
   error?: string;
   eventsPath: string;

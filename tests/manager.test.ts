@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { DragonManager } from "../src/manager.ts";
+import { DragonManager, formatRunReport } from "../src/manager.ts";
 import { loadDragon, resolveScope } from "../src/registry.ts";
 
 const WORKER_CJS = path.resolve(import.meta.dirname, "../dist/worker.cjs");
@@ -65,7 +65,7 @@ function initGitRepo(dir: string): void {
   execFileSync("git", ["commit", "-m", "init"], { cwd: dir, stdio: "ignore" });
 }
 
-test("full lifecycle: host full-access inheritance, resume, fresh+history, diff facts, stop", async () => {
+test("full lifecycle: host full-access inheritance, resume, fresh+history, file edits without automatic Git summaries, stop", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "crd-mgr-"));
   const repoDir = path.join(root, "repo");
   const stateDir = path.join(root, "state");
@@ -107,10 +107,12 @@ test("full lifecycle: host full-access inheritance, resume, fresh+history, diff 
     });
     assert.equal(w1.timedOut, false);
     assert.equal(w1.runs[0].status, "completed");
-    assert.equal(w1.runs[0].changedFiles, 1);
+    assert.match(fs.readFileSync(path.join(repoDir, "hello.txt"), "utf8"), /^edited by /);
+    assert.equal("changedFiles" in w1.runs[0], false);
+    assert.equal("diffStat" in w1.runs[0], false);
     assert.equal(w1.runs[0].contextTokens, 12345);
     assert.match(w1.text, /mode=new \| fullAccess=true/);
-    assert.match(w1.text, /changedFiles=1/);
+    assert.doesNotMatch(w1.text, /changedFiles|Diff Summary|hello\.txt/);
     const firstTid = w1.runs[0].threadId!;
     assert.ok(firstTid.startsWith("tid-"));
 
@@ -169,6 +171,15 @@ test("full lifecycle: host full-access inheritance, resume, fresh+history, diff 
     assert.equal(dragonRec.history.length, 1);
     assert.equal(dragonRec.history[0].threadId, firstTid);
     assert.notEqual(dragonRec.threadId, firstTid);
+    const query = { name: "alpha", cwd: repoDir };
+    assert.ok(!manager.dragonStatus(query).text.includes(firstTid));
+    assert.ok(manager.dragonStatus({ ...query, includeHistory: true }).text.includes(firstTid));
+    const failed = formatRunReport(dragonRec, {
+      ...w3.runs[0], status: "failed", error: "worker disconnected",
+    });
+    assert.match(failed, /worker disconnected/);
+    assert.match(failed, /dragon_status/);
+    assert.ok(failed.includes(w3.runs[0].eventsPath));
 
     // 4. Parallel dragons in same cwd are NOT blocked (only non-blocking note),
     //    while same dragon concurrent run IS blocked.

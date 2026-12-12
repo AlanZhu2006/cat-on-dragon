@@ -33,97 +33,15 @@ __export(worker_exports, {
   buildCodexArgs: () => buildCodexArgs
 });
 module.exports = __toCommonJS(worker_exports);
-var import_node_child_process2 = require("node:child_process");
+var import_node_child_process = require("node:child_process");
 var import_node_fs3 = __toESM(require("node:fs"), 1);
 var import_node_readline = __toESM(require("node:readline"), 1);
 
-// src/git.ts
-var import_node_child_process = require("node:child_process");
-var import_node_path = __toESM(require("node:path"), 1);
-function runGit(cwd, args, timeoutMs = 5e3) {
-  try {
-    return (0, import_node_child_process.execFileSync)("git", args, {
-      cwd,
-      encoding: "utf8",
-      timeout: timeoutMs,
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-  } catch {
-    return null;
-  }
-}
-function getGitRoot(cwd) {
-  const out = runGit(cwd, ["rev-parse", "--show-toplevel"]);
-  if (!out) return null;
-  const trimmed = out.trim();
-  return trimmed ? import_node_path.default.resolve(trimmed) : null;
-}
-function captureGitSnapshot(cwd) {
-  const root = getGitRoot(cwd);
-  if (!root) {
-    return { isGitRepo: false, porcelainLines: [] };
-  }
-  const head = runGit(cwd, ["rev-parse", "HEAD"])?.trim() || void 0;
-  const status = runGit(cwd, ["status", "--porcelain=v1", "-uall"]) || "";
-  const porcelainLines = status.split("\n").map((l) => l.trimEnd()).filter(Boolean);
-  return { isGitRepo: true, head, porcelainLines };
-}
-function computeGitDiffSummary(cwd, preSnapshot) {
-  const root = getGitRoot(cwd);
-  if (!root) {
-    return { isGitRepo: false, changedFiles: 0, diffStat: "" };
-  }
-  const statusOut = runGit(cwd, ["status", "--porcelain=v1", "-uall"]) || "";
-  const statusLines = statusOut.split("\n").map((l) => l.trimEnd()).filter(Boolean);
-  const untracked = statusLines.filter((l) => l.startsWith("?? ")).map((l) => l.slice(3));
-  const currentHead = runGit(cwd, ["rev-parse", "HEAD"])?.trim();
-  let statText = "";
-  if (preSnapshot?.head && currentHead && preSnapshot.head !== currentHead) {
-    statText = (runGit(cwd, ["diff", "--stat", preSnapshot.head]) || "").trim();
-  } else {
-    statText = (runGit(cwd, ["diff", "--stat", "HEAD"]) || "").trim();
-    if (!statText) {
-      statText = (runGit(cwd, ["diff", "--stat"]) || "").trim();
-    }
-  }
-  const lines = [];
-  if (statText) {
-    const statLines = statText.split("\n");
-    if (statLines.length > 18) {
-      lines.push(...statLines.slice(0, 15));
-      lines.push(`... (${statLines.length - 16} more files)`);
-      lines.push(statLines[statLines.length - 1]);
-    } else {
-      lines.push(...statLines);
-    }
-  }
-  if (untracked.length > 0) {
-    const shown = untracked.slice(0, 8);
-    lines.push(
-      `Untracked (${untracked.length}): ${shown.join(", ")}${untracked.length > 8 ? ", ..." : ""}`
-    );
-  }
-  let changedFiles = statusLines.length;
-  if (preSnapshot?.head && currentHead && preSnapshot.head !== currentHead) {
-    const nameOnly = runGit(cwd, ["diff", "--name-only", preSnapshot.head]) || "";
-    const committedSet = new Set(
-      nameOnly.split("\n").map((s) => s.trim()).filter(Boolean)
-    );
-    for (const u of untracked) committedSet.add(u);
-    changedFiles = committedSet.size;
-  }
-  return {
-    isGitRepo: true,
-    changedFiles,
-    diffStat: lines.join("\n").trim()
-  };
-}
-
 // src/registry.ts
 var import_node_fs = __toESM(require("node:fs"), 1);
-var import_node_path2 = __toESM(require("node:path"), 1);
+var import_node_path = __toESM(require("node:path"), 1);
 function atomicWriteJson(filePath, data) {
-  import_node_fs.default.mkdirSync(import_node_path2.default.dirname(filePath), { recursive: true });
+  import_node_fs.default.mkdirSync(import_node_path.default.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
   import_node_fs.default.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + "\n", "utf8");
   import_node_fs.default.renameSync(tmpPath, filePath);
@@ -137,13 +55,13 @@ function readJsonSafe(filePath) {
   }
 }
 function dragonFilePath(stateDir, scopeKey, name) {
-  return import_node_path2.default.join(stateDir, "dragons", scopeKey, `${name}.json`);
+  return import_node_path.default.join(stateDir, "dragons", scopeKey, `${name}.json`);
 }
 function runDirPath(stateDir, runId) {
-  return import_node_path2.default.join(stateDir, "runs", runId);
+  return import_node_path.default.join(stateDir, "runs", runId);
 }
 function runFilePath(stateDir, runId) {
-  return import_node_path2.default.join(runDirPath(stateDir, runId), "run.json");
+  return import_node_path.default.join(runDirPath(stateDir, runId), "run.json");
 }
 function loadDragon(stateDir, scopeKey, name) {
   return readJsonSafe(dragonFilePath(stateDir, scopeKey, name));
@@ -163,7 +81,7 @@ function saveRun(stateDir, run) {
 
 // src/rollout.ts
 var import_node_fs2 = __toESM(require("node:fs"), 1);
-var import_node_path3 = __toESM(require("node:path"), 1);
+var import_node_path2 = __toESM(require("node:path"), 1);
 function extractTextFromItem(item) {
   if (typeof item.text === "string" && item.text.trim()) {
     return item.text.trim();
@@ -275,7 +193,7 @@ function findRolloutFileRecursive(dir, threadId, depth = 0) {
   const dirs = [];
   for (const entry of entries) {
     if (entry.isFile() && entry.name.endsWith(`${threadId}.jsonl`)) {
-      return import_node_path3.default.join(dir, entry.name);
+      return import_node_path2.default.join(dir, entry.name);
     }
     if (entry.isDirectory()) {
       dirs.push(entry.name);
@@ -284,7 +202,7 @@ function findRolloutFileRecursive(dir, threadId, depth = 0) {
   dirs.sort((a, b) => b.localeCompare(a));
   for (const sub of dirs) {
     const found = findRolloutFileRecursive(
-      import_node_path3.default.join(dir, sub),
+      import_node_path2.default.join(dir, sub),
       threadId,
       depth + 1
     );
@@ -293,7 +211,7 @@ function findRolloutFileRecursive(dir, threadId, depth = 0) {
   return null;
 }
 function inspectNativeRollout(threadId, codexHome) {
-  const sessionsDir = import_node_path3.default.join(codexHome, "sessions");
+  const sessionsDir = import_node_path2.default.join(codexHome, "sessions");
   const rolloutPath = findRolloutFileRecursive(sessionsDir, threadId);
   if (!rolloutPath) return null;
   let content;
@@ -390,7 +308,7 @@ function buildCodexArgs(spec) {
   }
   return args;
 }
-function finalizeRun(spec, run, preSnapshot, status, exitCode, error) {
+function finalizeRun(spec, run, status, exitCode, error) {
   const endedAt = (/* @__PURE__ */ new Date()).toISOString();
   const durationMs = Math.max(
     0,
@@ -402,11 +320,6 @@ function finalizeRun(spec, run, preSnapshot, status, exitCode, error) {
       if (fromFile) run.lastAgentMessage = fromFile;
     } catch {
     }
-  }
-  const gitSummary = computeGitDiffSummary(spec.cwd, preSnapshot);
-  if (gitSummary.isGitRepo) {
-    run.changedFiles = gitSummary.changedFiles;
-    run.diffStat = gitSummary.diffStat;
   }
   if (run.threadId) {
     const nativeMetrics = inspectNativeRollout(run.threadId, spec.codexHome);
@@ -460,7 +373,6 @@ async function main() {
 `);
     process.exit(2);
   }
-  const preSnapshot = captureGitSnapshot(spec.cwd);
   run.workerPid = process.pid;
   run.status = "running";
   run.lastEvent = "spawning codex";
@@ -472,7 +384,7 @@ async function main() {
   let stoppedBySignal = false;
   let finalized = false;
   let lastSaveAt = Date.now();
-  const child = (0, import_node_child_process2.spawn)(spec.codexBin, args, {
+  const child = (0, import_node_child_process.spawn)(spec.codexBin, args, {
     cwd: spec.cwd,
     env: process.env,
     stdio: ["pipe", "pipe", "pipe"]
@@ -568,7 +480,6 @@ async function main() {
     finalizeRun(
       spec,
       run,
-      preSnapshot,
       "failed",
       null,
       `Failed to spawn "${spec.codexBin}": ${err.message}`
@@ -594,7 +505,7 @@ async function main() {
         errMsg = cleanErr ? `Codex exited with code ${code ?? signal}: ${cleanErr.slice(-500)}` : `Codex exited with code ${code ?? signal}`;
       }
     }
-    finalizeRun(spec, run, preSnapshot, status, code, errMsg);
+    finalizeRun(spec, run, status, code, errMsg);
     process.exit(status === "completed" ? 0 : 1);
   });
 }

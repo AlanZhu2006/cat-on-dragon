@@ -17198,15 +17198,6 @@ function getGitRoot(cwd) {
   const trimmed = out.trim();
   return trimmed ? import_node_path2.default.resolve(trimmed) : null;
 }
-function getFullGitDiff(cwd, maxChars = 16e3) {
-  const root = getGitRoot(cwd);
-  if (!root) return "(not a git repository)";
-  const diff = (runGit(cwd, ["diff", "HEAD"]) || runGit(cwd, ["diff"]) || "").trim();
-  if (!diff) return "(no tracked diff against HEAD)";
-  if (diff.length <= maxChars) return diff;
-  return `${diff.slice(0, maxChars)}
-... [truncated ${diff.length - maxChars} chars]`;
-}
 function createDragonWorktree(cwd, dragonName, stateDir) {
   const repoRoot = getGitRoot(cwd);
   if (!repoRoot) {
@@ -17465,22 +17456,12 @@ function computeIdleSeconds(run) {
 function formatRunReport(dragon, run, maxOutputChars = 12e3) {
   const elapsed = run.durationMs !== void 0 ? formatDuration(run.durationMs) : formatDuration(Date.now() - new Date(run.startedAt).getTime());
   const lines = [
-    `## \u{1F409} ${dragon.name} \u2014 ${run.status.toUpperCase()}`,
-    `- **Facts**: exit=${run.exitCode ?? "\u2014"} | duration=${elapsed} | steps=${run.stepCount} | sandbox=${run.sandbox} (${run.sandboxSource}) | session=${run.sessionMode}`,
-    `- **Context**: tokens=${formatTokens(run.contextTokens)} (cached=${formatTokens(run.cachedInputTokens)}, out=${formatTokens(run.outputTokens)}) | compactions=${run.compactions}`,
-    `- **Workspace**: \`${run.cwd}\`${run.changedFiles !== void 0 ? ` | changedFiles=${run.changedFiles}` : ""}`
+    `${dragon.name} | ${run.status.toUpperCase()} | ${elapsed} | context=${formatTokens(run.contextTokens)} | compactions=${run.compactions}`
   ];
-  if (run.threadId) {
-    lines.push(
-      `- **Thread**: \`${run.threadId}\` (resume: \`codex resume ${run.threadId}\`)`
-    );
-  }
-  lines.push(`- **Logs**: \`${run.eventsPath}\``);
-  if (run.diffStat) {
-    lines.push("", "### Diff Summary", "```text", run.diffStat, "```");
-  }
-  if (run.error) {
-    lines.push("", "### Error", run.error);
+  if (run.status === "failed" || run.error) {
+    lines.push(run.error || `Process exited with code ${run.exitCode ?? "unknown"}.`);
+    lines.push(`Logs: ${run.eventsPath}`, `Stderr: ${run.stderrPath}`);
+    lines.push(`Check existing work before retrying. Inspect dragon_status(name: "${dragon.name}") for resume details.`);
   }
   if (run.lastAgentMessage) {
     let body = run.lastAgentMessage.trim();
@@ -17489,9 +17470,9 @@ function formatRunReport(dragon, run, maxOutputChars = 12e3) {
 
 ... [truncated ${body.length - maxOutputChars} chars; full output at ${run.outputPath}]`;
     }
-    lines.push("", "### Dragon Reply", body);
+    lines.push("", isTerminalStatus(run.status) ? body : `Progress: ${body}`);
   } else if (run.status === "completed") {
-    lines.push("", "### Dragon Reply", "(empty final message; check logs)");
+    lines.push("", `No final reply. Check ${run.eventsPath}`);
   }
   return lines.join("\n");
 }
@@ -17730,17 +17711,10 @@ var DragonManager = class {
     run.workerPid = workerChild.pid;
     saveRun(this.config.stateDir, run);
     const summaryLines = [
-      `\u{1F409} Dragon "${name}" started (${sessionMode}).`,
-      `- **runId**: \`${runId}\``,
-      `- **cwd**: \`${dragon.cwd}\`${dragon.worktreePath ? " (isolated worktree)" : ""}`,
-      `- **sandbox**: \`${sandbox}\` (${sandboxSource})`,
-      ...input.model ? [`- **model**: \`${input.model}\``] : [],
-      ...input.reasoningEffort ? [`- **reasoningEffort**: \`${input.reasoningEffort}\``] : [],
-      ...resumeThreadId ? [`- **resuming thread**: \`${resumeThreadId}\``] : [],
+      `${name} started (${sessionMode}, ${sandbox}) in ${dragon.cwd}`,
       ...peerNotes.length ? [
         `- **note**: other active dragon(s) sharing this cwd: ${peerNotes.join(", ")} (non-blocking)`
-      ] : [],
-      `- Wait with \`dragon_wait(names: ["${name}"], toolSummary: "...")\`.`
+      ] : []
     ];
     return { text: summaryLines.join("\n"), dragon, run };
   }
@@ -17847,19 +17821,22 @@ var DragonManager = class {
       const lines = [
         `## \u{1F409} ${dragon.name}`,
         `- **Workspace**: \`${dragon.cwd}\`${dragon.worktreePath ? " (worktree)" : ""}`,
-        `- **Active thread**: ${dragon.threadId ? `\`${dragon.threadId}\` (\`codex resume ${dragon.threadId}\`)` : "(none yet)"}`,
-        `- **History threads**: ${dragon.history.length > 0 ? dragon.history.map((h) => `\`${h.threadId}\` (${h.reason})`).join(", ") : "(none)"}`,
-        `- **Host permission default**: ${this.config.hostPermission.fullAccess ? `full-access (inherited via ${this.config.hostPermission.matchedArg})` : "workspace-write"}`
+        `- **Active thread**: ${dragon.threadId ? `\`${dragon.threadId}\` (\`codex resume ${dragon.threadId}\`)` : "(none yet)"}`
       ];
+      if (input.includeHistory && dragon.history.length) {
+        const history = dragon.history.map((h) => `${h.threadId} (${h.reason})`);
+        lines.push(`- **History threads**: ${history.join(", ")}`);
+      }
       if (reconciled) {
         const idle = computeIdleSeconds(reconciled);
         lines.push(
-          `- **Latest run**: \`${reconciled.runId}\` | status=${reconciled.status} | steps=${reconciled.stepCount} | idle=${idle}s | lastEvent=${reconciled.lastEvent || "\u2014"}`
+          `- **Latest run**: \`${reconciled.runId}\` | status=${reconciled.status} | sandbox=${reconciled.sandbox} (${reconciled.sandboxSource}) | steps=${reconciled.stepCount} | idle=${idle}s | lastEvent=${reconciled.lastEvent || "\u2014"}`
         );
         lines.push(
-          `- **Context**: tokens=${formatTokens(reconciled.contextTokens)} | compactions=${reconciled.compactions}`
+          `- **Context**: tokens=${formatTokens(reconciled.contextTokens)} | cached=${formatTokens(reconciled.cachedInputTokens)} | out=${formatTokens(reconciled.outputTokens)} | compactions=${reconciled.compactions}`
         );
         lines.push(`- **Logs**: \`${reconciled.eventsPath}\``);
+        if (reconciled.error) lines.push(`- **Error**: ${reconciled.error}`);
         if (isTerminalStatus(reconciled.status) && reconciled.lastAgentMessage) {
           const cap = input.maxOutputChars ?? 4e3;
           const body = reconciled.lastAgentMessage.length > cap ? `${reconciled.lastAgentMessage.slice(0, cap)}
@@ -17867,26 +17844,17 @@ var DragonManager = class {
           lines.push("", "### Last Reply", body);
         }
       }
-      if (input.includeDiff) {
-        lines.push(
-          "",
-          "### Working Tree Diff",
-          "```diff",
-          getFullGitDiff(dragon.cwd),
-          "```"
-        );
-      }
       return { text: lines.join("\n") };
     }
     const scopeKey = input.allWorkspaces ? void 0 : resolveScope(import_node_path5.default.resolve(input.cwd || process.cwd())).scopeKey;
     const dragons = listDragons(this.config.stateDir, scopeKey);
     if (dragons.length === 0) {
       return {
-        text: `No dragons in ${input.allWorkspaces ? "any workspace" : "this workspace"}. Host default sandbox: ${this.config.hostPermission.fullAccess ? "full-access (inherited)" : "workspace-write"}.`
+        text: `No dragons in ${input.allWorkspaces ? "any workspace" : "this workspace"}.`
       };
     }
     const rows = [
-      "| Dragon | Status | Steps | Context | Sandbox | Thread / Resume |",
+      "| Dragon | Status | Steps | Context | Sandbox | Thread |",
       "|---|---|---:|---|---|---|"
     ];
     for (const d of dragons) {
@@ -17962,7 +17930,7 @@ var DragonManager = class {
 var TOOLS = [
   {
     name: "dragon_run",
-    description: "Start or continue a persistent named Codex session (Dragon) asynchronously. If the named dragon already exists, resumes its threadId by default; pass fresh=true to start a clean thread while preserving previous threadIds in history. Inherits full-access automatically when host Antigravity runs with --dangerously-skip-permissions.",
+    description: "Start or continue a persistent named Codex session (Dragon) asynchronously. If the named dragon already exists, resumes its threadId by default; pass fresh=true to start a clean thread while preserving previous threadIds in history. Set sandbox=read-only explicitly for each read-only turn, including resumes.",
     inputSchema: {
       type: "object",
       properties: {
@@ -17989,7 +17957,7 @@ var TOOLS = [
         sandbox: {
           type: "string",
           enum: ["read-only", "workspace-write", "full-access"],
-          description: "Optional sandbox override. Omit to inherit from host Antigravity (full-access when AGY has --dangerously-skip-permissions, otherwise workspace-write)."
+          description: "Overrides CRD_DEFAULT_SANDBOX and host defaults for this turn only. Use read-only explicitly for audits."
         },
         model: {
           type: "string",
@@ -18010,7 +17978,7 @@ var TOOLS = [
   },
   {
     name: "dragon_wait",
-    description: "Zero-token wait for one or more running dragons to finish. Streams live progress to the status bar and returns an objective Ground-Truth Header (exitCode, duration, git diff stat, contextTokens, compactions, threadId) plus the dragon's reply. Never kills a dragon on timeout.",
+    description: "Wait for one or more dragons. Returns status, elapsed time, context usage and the reply. A timeout leaves unfinished runs active.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18050,7 +18018,7 @@ var TOOLS = [
   },
   {
     name: "dragon_status",
-    description: "Inspect all dragons in this workspace (omit name) or one dragon's detailed state: active status, idleSeconds, context token usage, compaction count, thread history, codex resume command, and optional full git diff. Do not poll this in a loop\u2014use dragon_wait to wait.",
+    description: "List dragons or inspect one by name for context, logs and resume details. Set includeHistory to see past thread IDs. Use dragon_wait for waiting.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18066,9 +18034,9 @@ var TOOLS = [
           type: "boolean",
           description: "List dragons across all workspaces (when name omitted)."
         },
-        includeDiff: {
+        includeHistory: {
           type: "boolean",
-          description: "Include full working-tree git diff (when name given)."
+          description: "Show archived thread IDs for the named dragon (default false)."
         },
         maxOutputChars: {
           type: "number",
@@ -18162,7 +18130,7 @@ async function main() {
           name: typeof args.name === "string" ? args.name : void 0,
           cwd: typeof args.cwd === "string" ? args.cwd : void 0,
           allWorkspaces: typeof args.allWorkspaces === "boolean" ? args.allWorkspaces : void 0,
-          includeDiff: typeof args.includeDiff === "boolean" ? args.includeDiff : void 0,
+          includeHistory: args.includeHistory === true,
           maxOutputChars: typeof args.maxOutputChars === "number" ? args.maxOutputChars : void 0
         });
         return { content: [{ type: "text", text: result.text }] };
