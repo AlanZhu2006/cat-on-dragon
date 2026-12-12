@@ -17916,7 +17916,10 @@ var TOOLS = [
           description: "Concise 2-5 word label shown in the status bar while waiting (e.g. 'Dragon UI refactor')."
         }
       },
-      required: ["names", "toolSummary"]
+      // Do NOT include "toolSummary" in required: Antigravity automatically
+      // appends "toolSummary" to required for eager MCP tools, and duplicating
+      // it triggers JSON Schema 2020-12 uniqueItems validation failure.
+      required: ["names"]
     }
   },
   {

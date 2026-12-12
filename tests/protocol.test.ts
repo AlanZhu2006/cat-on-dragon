@@ -50,6 +50,11 @@ console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 500,
       "dragon_stop",
       "dragon_wait",
     ]);
+    // Ensure no tool puts toolSummary in required (Antigravity auto-appends it)
+    for (const tool of listed.tools) {
+      const req = (tool.inputSchema.required ?? []) as string[];
+      assert.equal(req.includes("toolSummary"), false, `${tool.name} must not require toolSummary`);
+    }
 
     const runRes = await client.callTool({
       name: "dragon_run",
