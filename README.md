@@ -1,9 +1,5 @@
 <p align="center">
-  <img src="assets/hero.webp" width="100%" alt="Cat on Dragon — Antigravity Cat riding Codex Dragon" />
-</p>
-
-<p align="center">
-  <img src="assets/emblem.webp" width="84" height="84" alt="Cat on Dragon emblem" />
+  <img src="assets/hero.webp" width="100%" alt="Cat on Dragon — Antigravity Cat riding White Codex Dragon" />
 </p>
 
 <h1 align="center">Cat on Dragon (猫骑龙)</h1>
