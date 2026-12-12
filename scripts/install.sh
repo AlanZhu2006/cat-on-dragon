@@ -40,7 +40,7 @@ mkdir -p "${TARGET_DIR}/dist" "${TARGET_DIR}/assets" "${TARGET_DIR}/rules" "${TA
 cp "${REPO_DIR}/plugin.json" "${TARGET_DIR}/plugin.json"
 cp "${REPO_DIR}/LICENSE" "${TARGET_DIR}/LICENSE"
 cp "${REPO_DIR}/README.md" "${TARGET_DIR}/README.md"
-cp "${REPO_DIR}/assets/logo.svg" "${TARGET_DIR}/assets/logo.svg"
+cp -r "${REPO_DIR}/assets/." "${TARGET_DIR}/assets/"
 cp "${REPO_DIR}/rules/AGENTS.md" "${TARGET_DIR}/rules/AGENTS.md"
 cp "${REPO_DIR}/skills/cat-on-dragon/SKILL.md" "${TARGET_DIR}/skills/cat-on-dragon/SKILL.md"
 cp "${REPO_DIR}/dist/server.cjs" "${TARGET_DIR}/dist/server.cjs"

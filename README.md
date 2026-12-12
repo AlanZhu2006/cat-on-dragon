@@ -1,12 +1,23 @@
 <p align="center">
-  <img src="assets/logo.svg" width="96" height="96" alt="Cat on Dragon logo" />
+  <img src="assets/hero.webp" width="100%" alt="Cat on Dragon — Antigravity Cat riding Codex Dragon" />
 </p>
 
-# Cat on Dragon (猫骑龙)
+<p align="center">
+  <img src="assets/emblem.webp" width="84" height="84" alt="Cat on Dragon emblem" />
+</p>
 
-> *A gentle cat holding the reins of a heavy dragon.*
->
-> Talk only to **Antigravity (the Cat)**. Let persistent **Codex CLI sessions (the Dragons)** do the heavy engineering, deep debugging, and independent verification behind the scenes.
+<h1 align="center">Cat on Dragon (猫骑龙)</h1>
+
+<p align="center">
+  <em>A gentle cat holding the reins of a heavy dragon.</em><br />
+  Talk only to <strong>Antigravity (the Cat)</strong>. Let persistent <strong>Codex CLI sessions (the Dragons)</strong> pull the heavy plow behind the scenes.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0F172A?style=flat-square&labelColor=1E293B" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Node-%3E%3D20-10A37F?style=flat-square&labelColor=1E293B" alt="Node >= 20" />
+  <img src="https://img.shields.io/badge/MCP-4%20Verbs-4F46E5?style=flat-square&labelColor=1E293B" alt="4 MCP Verbs" />
+</p>
 
 ---
 
@@ -17,7 +28,7 @@ Most multi-agent plugins either wrap Codex as a stateless one-shot tool (losing 
 **Cat on Dragon** follows the Bitter Lesson and Unix philosophy:
 
 1. **One conversational partner**: you only talk to Antigravity; Codex stays behind a tiny 4-verb control plane.
-2. **Named, persistent Dragons**: each Dragon remembers its Codex `threadId` across turns—and Antigravity decides freely when to `resume`, start `fresh` (keeping old `threadId`s in history), or spin up a second read-only Dragon for review.
+2. **Named, persistent Dragons**: each Dragon remembers its Codex `threadId` across turns—and Antigravity decides freely when to `resume`, start `fresh` (keeping old `threadId`s in history), adopt an existing external thread (`resumeThreadId`), or spin up a read-only Dragon for review.
 3. **Facts, not handcuffs**: no domain-specific rules, no forced rubrics, no auto-killing on idle, no auth/provider lock-in. Instead, every finished turn returns an objective **Ground-Truth Header** (`exitCode`, `duration`, `git diff --stat`, `contextTokens`, `compactions`, `threadId`) so the Cat sees reality, not just the Dragon's summary.
 4. **Automatic host permission inheritance**: if Antigravity runs with `--dangerously-skip-permissions`, Dragons automatically inherit `full-access` (`--dangerously-bypass-approvals-and-sandbox`). Otherwise they default safely to `workspace-write`, with per-call overrides (e.g. `sandbox: "read-only"`).
 5. **Detached durability & native scheduling**: Dragons run in detached worker processes that survive MCP reconnects. Wait with zero-token `dragon_wait`, and pair with Antigravity's native `schedule` for multi-stage or overnight loops.
@@ -26,33 +37,9 @@ Most multi-agent plugins either wrap Codex as a stateless one-shot tool (losing 
 
 ## Architecture
 
-```text
-                You (talk only to Antigravity)
-                              │
-                              ▼
-      ┌──────────────────────────────────────────────┐
-      │  🐱 Cat: Antigravity                         │
-      │  · Conversation, taste, global judgment      │
-      │  · Native `schedule` + reactive `dragon_wait`│
-      │  · Reads objective Ground-Truth Header       │
-      └───────────────────────┬──────────────────────┘
-                              │ 4 MCP verbs
-                              ▼
-      ┌──────────────────────────────────────────────┐
-      │  cat-on-dragon MCP Server (dist/server.cjs)  │
-      │  · Inherits AGY permission mode              │
-      │  · Spawns detached worker.cjs per turn       │
-      │  · Streams live progress & reads git/JSONL   │
-      └───────────────────────┬──────────────────────┘
-                              │ codex exec / resume --json
-                              ▼
-      ┌──────────────────────────────────────────────┐
-      │  🐉 Named Persistent Dragons                 │
-      │  · Scoped per Git repo / cwd                 │
-      │  · Uses your existing `codex` auth/config    │
-      │  · Native `codex resume <threadId>` anytime  │
-      └──────────────────────────────────────────────┘
-```
+<p align="center">
+  <img src="assets/architecture.svg" width="100%" alt="Cat on Dragon Architecture" />
+</p>
 
 ---
 

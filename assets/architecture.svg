@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" width="960" height="500" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1020"/>
+      <stop offset="100%" stop-color="#131B2E"/>
+    </linearGradient>
+    <linearGradient id="agy-grad" x1="120" y1="90" x2="840" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4285F4"/>
+      <stop offset="35%" stop-color="#EA4335"/>
+      <stop offset="68%" stop-color="#FBBC05"/>
+      <stop offset="100%" stop-color="#34A853"/>
+    </linearGradient>
+    <linearGradient id="codex-grad" x1="120" y1="360" x2="840" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3941FF"/>
+      <stop offset="55%" stop-color="#7A9DFF"/>
+      <stop offset="100%" stop-color="#10A37F"/>
+    </linearGradient>
+    <linearGradient id="rein-line" x1="480" y1="186" x2="480" y2="238" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#7A9DFF"/>
+    </linearGradient>
+    <filter id="glow" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="3" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Outer Rounded Canvas -->
+  <rect width="960" height="500" rx="20" fill="url(#bg)"/>
+  <rect x="1" y="1" width="958" height="498" rx="19" stroke="#26324D" stroke-width="1.5"/>
+
+  <!-- Subtle background grid dots -->
+  <g fill="#334155" opacity="0.35">
+    <circle cx="48" cy="40" r="1.5"/><circle cx="912" cy="40" r="1.5"/>
+    <circle cx="48" cy="460" r="1.5"/><circle cx="912" cy="460" r="1.5"/>
+  </g>
+
+  <!-- Top Pill: Human -->
+  <rect x="330" y="22" width="300" height="36" rx="18" fill="#182238" stroke="#334155" stroke-width="1.2"/>
+  <text x="480" y="45" text-anchor="middle" fill="#E2E8F0" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">
+    You  ·  Single Conversational Interface
+  </text>
+
+  <!-- Arrow: Human -> Cat -->
+  <line x1="480" y1="58" x2="480" y2="82" stroke="#64748B" stroke-width="1.8"/>
+  <polygon points="475,78 485,78 480,86" fill="#94A3B8"/>
+
+  <!-- Layer 1: THE CAT (Antigravity) -->
+  <rect x="110" y="88" width="740" height="98" rx="14" fill="#141E33" stroke="url(#agy-grad)" stroke-width="2"/>
+  <!-- Mini Antigravity Arch + Cat icon -->
+  <path d="M138 152 C142 126, 168 126, 172 152" stroke="url(#agy-grad)" stroke-width="3.2" stroke-linecap="round" filter="url(#glow)"/>
+  <circle cx="155" cy="142" r="5" fill="#FDE68A"/>
+  <polygon points="151,139 150,133 155,137" fill="#FDE68A"/>
+  <polygon points="159,139 160,133 155,137" fill="#FDE68A"/>
+
+  <text x="192" y="118" fill="#F8FAFC" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="17" font-weight="700">
+    The Cat — Google Antigravity
+  </text>
+  <text x="826" y="118" text-anchor="end" fill="#94A3B8" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="11.5">
+    Orchestrator · Sole Partner
+  </text>
+
+  <!-- Cat 3 capability pills -->
+  <rect x="192" y="134" width="196" height="32" rx="8" fill="#1B2844" stroke="#2D3E63" stroke-width="1"/>
+  <text x="290" y="155" text-anchor="middle" fill="#CBD5E1" font-family="Inter, sans-serif" font-size="12">Taste, Intent &amp; Clarity</text>
+
+  <rect x="402" y="134" width="214" height="32" rx="8" fill="#1B2844" stroke="#2D3E63" stroke-width="1"/>
+  <text x="509" y="155" text-anchor="middle" fill="#CBD5E1" font-family="Inter, sans-serif" font-size="12">Native schedule &amp; Wakeup</text>
+
+  <rect x="630" y="134" width="198" height="32" rx="8" fill="#1B2844" stroke="#2D3E63" stroke-width="1"/>
+  <text x="729" y="155" text-anchor="middle" fill="#CBD5E1" font-family="Inter, sans-serif" font-size="12">Verifies Ground-Truth Diff</text>
+
+  <!-- Connector: Cat -> Reins -->
+  <line x1="480" y1="186" x2="480" y2="226" stroke="url(#rein-line)" stroke-width="2" stroke-dasharray="5 3"/>
+  <polygon points="475,222 485,222 480,230" fill="#7A9DFF"/>
+  <rect x="502" y="196" width="322" height="22" rx="6" fill="#131B2E" stroke="#2A3859" stroke-width="1"/>
+  <text x="663" y="211" text-anchor="middle" fill="#93C5FD" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5">
+    Auto-inherits --dangerously-skip-permissions
+  </text>
+
+  <!-- Layer 2: THE REINS (4 MCP Verbs) -->
+  <rect x="110" y="232" width="740" height="96" rx="14" fill="#111829" stroke="#334155" stroke-width="1.5"/>
+  <text x="136" y="258" fill="#E2E8F0" font-family="Inter, sans-serif" font-size="14" font-weight="700">
+    cat-on-dragon MCP Control Plane
+  </text>
+  <text x="826" y="258" text-anchor="end" fill="#64748B" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="11.5">
+    dist/server.cjs  ·  4 minimal verbs
+  </text>
+
+  <!-- 4 Verb Cards -->
+  <rect x="136" y="272" width="160" height="40" rx="8" fill="#19233B" stroke="#4F46E5" stroke-width="1.2"/>
+  <text x="216" y="290" text-anchor="middle" fill="#A5B4FC" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5" font-weight="700">dragon_run</text>
+  <text x="216" y="305" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10.5">new · resume · fresh</text>
+
+  <rect x="312" y="272" width="160" height="40" rx="8" fill="#19233B" stroke="#10A37F" stroke-width="1.2"/>
+  <text x="392" y="290" text-anchor="middle" fill="#6EE7B7" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5" font-weight="700">dragon_wait</text>
+  <text x="392" y="305" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10.5">0-token · live progress</text>
+
+  <rect x="488" y="272" width="160" height="40" rx="8" fill="#19233B" stroke="#3B82F6" stroke-width="1.2"/>
+  <text x="568" y="290" text-anchor="middle" fill="#93C5FD" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5" font-weight="700">dragon_status</text>
+  <text x="568" y="305" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10.5">tokens · idle · diff</text>
+
+  <rect x="664" y="272" width="160" height="40" rx="8" fill="#19233B" stroke="#64748B" stroke-width="1.2"/>
+  <text x="744" y="290" text-anchor="middle" fill="#CBD5E1" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5" font-weight="700">dragon_stop</text>
+  <text x="744" y="305" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10.5">stop · cleanup</text>
+
+  <!-- Fan-out connectors to 3 Dragons -->
+  <path d="M480 328 L480 348 M235 348 L725 348 M235 348 L235 366 M480 348 L480 366 M725 348 L725 366" stroke="url(#codex-grad)" stroke-width="1.8"/>
+  <polygon points="230,362 240,362 235,370" fill="#7A9DFF"/>
+  <polygon points="475,362 485,362 480,370" fill="#7A9DFF"/>
+  <polygon points="720,362 730,362 725,370" fill="#10A37F"/>
+
+  <!-- Layer 3: THE DRAGONS (OpenAI Codex detached workers) -->
+  <!-- Dragon 1 -->
+  <rect x="110" y="372" width="234" height="96" rx="12" fill="#0F1626" stroke="url(#codex-grad)" stroke-width="1.6"/>
+  <text x="128" y="398" fill="#10A37F" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="13" font-weight="700">&gt;_</text>
+  <text x="152" y="398" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="13.5" font-weight="700">Dragon · Builder</text>
+  <text x="128" y="420" fill="#94A3B8" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="11">full-access · persistent</text>
+  <text x="128" y="438" fill="#64748B" font-family="Inter, sans-serif" font-size="11">Detached worker · survives MCP</text>
+  <text x="128" y="454" fill="#6EE7B7" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5">codex resume &lt;threadId&gt;</text>
+
+  <!-- Dragon 2 -->
+  <rect x="363" y="372" width="234" height="96" rx="12" fill="#0F1626" stroke="url(#codex-grad)" stroke-width="1.6"/>
+  <text x="381" y="398" fill="#7A9DFF" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="13" font-weight="700">&gt;_</text>
+  <text x="405" y="398" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="13.5" font-weight="700">Dragon · Auditor</text>
+  <text x="381" y="420" fill="#94A3B8" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="11">read-only · fresh thread</text>
+  <text x="381" y="438" fill="#64748B" font-family="Inter, sans-serif" font-size="11">Unbiased review &amp; verification</text>
+  <text x="381" y="454" fill="#93C5FD" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5">Zero approval noise</text>
+
+  <!-- Dragon 3 -->
+  <rect x="616" y="372" width="234" height="96" rx="12" fill="#0F1626" stroke="url(#codex-grad)" stroke-width="1.6"/>
+  <text x="634" y="398" fill="#10A37F" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="13" font-weight="700">&gt;_</text>
+  <text x="658" y="398" fill="#F8FAFC" font-family="Inter, sans-serif" font-size="13.5" font-weight="700">Dragon · Worktree</text>
+  <text x="634" y="420" fill="#94A3B8" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="11">worktree: true · parallel</text>
+  <text x="634" y="438" fill="#64748B" font-family="Inter, sans-serif" font-size="11">Isolated Git checkout &amp; diff</text>
+  <text x="634" y="454" fill="#6EE7B7" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5">External auth pass-through</text>
+</svg>
