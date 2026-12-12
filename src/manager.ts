@@ -23,6 +23,7 @@ import {
   saveRun,
   validateDragonName,
 } from "./registry.ts";
+import { inspectNativeRollout } from "./rollout.ts";
 import type {
   DragonRecord,
   ReasoningEffort,
@@ -36,6 +37,7 @@ export interface DragonRunInput {
   prompt: string;
   cwd?: string;
   fresh?: boolean;
+  resumeThreadId?: string;
   sandbox?: SandboxMode | string;
   model?: string;
   reasoningEffort?: ReasoningEffort;
@@ -151,6 +153,21 @@ export class DragonManager {
       options?.workerEntryPath ?? path.join(__dirname, "worker.cjs");
   }
 
+  private enrichLiveMetrics(run: RunRecord): RunRecord {
+    if (isTerminalStatus(run.status) || !run.threadId) {
+      return run;
+    }
+    const live = inspectNativeRollout(run.threadId, this.config.codexHome);
+    if (!live) return run;
+    return {
+      ...run,
+      compactions: Math.max(run.compactions, live.compactions),
+      contextTokens: live.contextTokens ?? run.contextTokens,
+      cachedInputTokens: live.cachedInputTokens ?? run.cachedInputTokens,
+      outputTokens: live.outputTokens ?? run.outputTokens,
+    };
+  }
+
   private resolveTargetDragon(
     name: string,
     cwd?: string
@@ -221,7 +238,7 @@ export class DragonManager {
     );
 
     let sessionMode: RunRecord["sessionMode"] = "new";
-    let resumeThreadId: string | undefined;
+    let resumeThreadId: string | undefined = input.resumeThreadId?.trim() || undefined;
 
     if (!dragon) {
       let effectiveCwd = baseCwd;
@@ -242,6 +259,7 @@ export class DragonManager {
         cwd: effectiveCwd,
         worktreePath,
         repoRoot,
+        threadId: resumeThreadId,
         history: [],
         lastSandbox: sandbox,
         lastModel: input.model,
@@ -249,7 +267,30 @@ export class DragonManager {
         createdAt: nowIso,
         updatedAt: nowIso,
       };
-      sessionMode = "new";
+      sessionMode = resumeThreadId ? "resume" : "new";
+    } else if (resumeThreadId) {
+      if (dragon.threadId && dragon.threadId !== resumeThreadId) {
+        dragon.history.push({
+          threadId: dragon.threadId,
+          archivedAt: nowIso,
+          reason: "fresh",
+          lastRunId: dragon.lastRunId,
+        });
+        if (dragon.history.length > 20) {
+          dragon.history = dragon.history.slice(-20);
+        }
+      }
+      dragon.threadId = resumeThreadId;
+      if (input.cwd && !dragon.worktreePath) {
+        dragon.cwd = baseCwd;
+      }
+      dragon.lastSandbox = sandbox;
+      if (input.model !== undefined) dragon.lastModel = input.model;
+      if (input.reasoningEffort !== undefined) {
+        dragon.lastReasoningEffort = input.reasoningEffort;
+      }
+      dragon.updatedAt = nowIso;
+      sessionMode = "resume";
     } else if (input.fresh) {
       if (dragon.threadId) {
         dragon.history.push({
@@ -403,8 +444,8 @@ export class DragonManager {
 
     const mode = input.mode === "any" ? "any" : "all";
     const timeoutSeconds = Math.min(
-      1800,
-      Math.max(1, Math.round(input.timeoutSeconds ?? 600))
+      3600,
+      Math.max(1, Math.round(input.timeoutSeconds ?? 900))
     );
     const maxOutputChars = input.maxOutputChars ?? 12000;
     const deadline = Date.now() + timeoutSeconds * 1000;
@@ -516,7 +557,7 @@ export class DragonManager {
       const run = runId
         ? loadRun(this.config.stateDir, runId)
         : null;
-      const reconciled = run ? reconcileRun(this.config.stateDir, run) : null;
+      const reconciled = run ? this.enrichLiveMetrics(reconcileRun(this.config.stateDir, run)) : null;
 
       const lines: string[] = [
         `## 🐉 ${dragon.name}`,
@@ -580,7 +621,7 @@ export class DragonManager {
         : d.lastRunId
           ? loadRun(this.config.stateDir, d.lastRunId)
           : null;
-      const rec = r ? reconcileRun(this.config.stateDir, r) : null;
+      const rec = r ? this.enrichLiveMetrics(reconcileRun(this.config.stateDir, r)) : null;
       const statusStr = rec
         ? isTerminalStatus(rec.status)
           ? rec.status

@@ -57,7 +57,7 @@ const cfg = {
       command: nodeBin,
       args: [serverCjs],
       ...(codexBin ? { env: { CRD_CODEX_BIN: codexBin } } : {}),
-      timeoutSeconds: 1860,
+      timeoutSeconds: 3660,
       tools: {
         dragon_run: { eager: true },
         dragon_wait: { background: "always", eager: true },

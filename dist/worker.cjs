@@ -355,6 +355,7 @@ function buildCodexArgs(spec) {
       args.push("--dangerously-bypass-approvals-and-sandbox");
     } else {
       args.push("-c", `sandbox_mode="${spec.sandbox}"`);
+      args.push("-c", 'approval_policy="never"');
     }
     if (spec.model) {
       args.push("-m", spec.model);
@@ -374,6 +375,7 @@ function buildCodexArgs(spec) {
       args.push("--dangerously-bypass-approvals-and-sandbox");
     } else {
       args.push("-s", spec.sandbox);
+      args.push("-c", 'approval_policy="never"');
     }
     if (spec.model) {
       args.push("-m", spec.model);

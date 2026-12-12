@@ -17,6 +17,7 @@ Let Antigravity hold the reins while Codex pulls the heavy plow.
 1. **`dragon_run(name, prompt, ...)`**
    - Creates a persistent named Dragon (scoped to the current Git repo / `cwd`) or resumes its existing `threadId`.
    - Pass `fresh: true` to start a clean Codex thread under the same name (the previous `threadId` is preserved in `history`).
+   - Pass `resumeThreadId` to adopt and resume an existing external Codex session under a Dragon name.
    - Pass `reasoningEffort` (`"medium"` / `"high"` / `"xhigh"`) when a turn needs deeper reasoning or faster iteration.
    - Pass `worktree: true` on a new Dragon to give it an isolated Git worktree (never auto-deleted unless you pass `cleanupWorktree: true` to `dragon_stop`).
    - **Sandbox inheritance**: omit `sandbox` to inherit from host Antigravity (`full-access` when AGY runs with `--dangerously-skip-permissions`, otherwise `workspace-write`). Override per call (e.g. `sandbox: "read-only"` for an independent audit).

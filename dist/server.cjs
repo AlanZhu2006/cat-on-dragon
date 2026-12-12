@@ -3258,8 +3258,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path5) {
-      let input = path5;
+    function removeDotSegments(path6) {
+      let input = path6;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -3333,11 +3333,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path5) {
-      if (path5 === "" || path5[0] === "/") {
-        return removeDotSegments(path5);
+    function removeDotSegmentsRelative(path6) {
+      if (path6 === "" || path6[0] === "/") {
+        return removeDotSegments(path6);
       }
-      const segments = path5.split("/");
+      const segments = path6.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -3700,8 +3700,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path5 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
+        const path6 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path6 && path6 !== "/" ? path6 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7238,12 +7238,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs5, exportName) {
+    function addFormats(ajv, list, fs6, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs5[f]);
+        ajv.addFormat(f, fs6[f]);
     }
     module2.exports = exports2 = formatsPlugin;
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -7488,10 +7488,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path5) {
-  if (!path5)
+function getElementAtPath(obj, path6) {
+  if (!path6)
     return obj;
-  return path5.reduce((acc, key) => acc?.[key], obj);
+  return path6.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -7831,11 +7831,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path5, issues) {
+function prefixIssues(path6, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path5);
+    iss.path.unshift(path6);
     return iss;
   });
 }
@@ -8293,16 +8293,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path5 = []) => {
+  const processError = (error3, path6 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path5, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -17041,8 +17041,8 @@ var StdioServerTransport = class {
 // src/manager.ts
 var import_node_child_process3 = require("node:child_process");
 var import_node_crypto3 = __toESM(require("node:crypto"), 1);
-var import_node_fs4 = __toESM(require("node:fs"), 1);
-var import_node_path4 = __toESM(require("node:path"), 1);
+var import_node_fs5 = __toESM(require("node:fs"), 1);
+var import_node_path5 = __toESM(require("node:path"), 1);
 
 // src/config.ts
 var import_node_child_process = require("node:child_process");
@@ -17361,6 +17361,90 @@ function reconcileRun(stateDir, run) {
   return run;
 }
 
+// src/rollout.ts
+var import_node_fs4 = __toESM(require("node:fs"), 1);
+var import_node_path4 = __toESM(require("node:path"), 1);
+function findRolloutFileRecursive(dir, threadId, depth = 0) {
+  if (depth > 4 || !import_node_fs4.default.existsSync(dir)) return null;
+  let entries;
+  try {
+    entries = import_node_fs4.default.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  const dirs = [];
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name.endsWith(`${threadId}.jsonl`)) {
+      return import_node_path4.default.join(dir, entry.name);
+    }
+    if (entry.isDirectory()) {
+      dirs.push(entry.name);
+    }
+  }
+  dirs.sort((a, b) => b.localeCompare(a));
+  for (const sub of dirs) {
+    const found = findRolloutFileRecursive(
+      import_node_path4.default.join(dir, sub),
+      threadId,
+      depth + 1
+    );
+    if (found) return found;
+  }
+  return null;
+}
+function inspectNativeRollout(threadId, codexHome) {
+  const sessionsDir = import_node_path4.default.join(codexHome, "sessions");
+  const rolloutPath = findRolloutFileRecursive(sessionsDir, threadId);
+  if (!rolloutPath) return null;
+  let content;
+  try {
+    content = import_node_fs4.default.readFileSync(rolloutPath, "utf8");
+  } catch {
+    return null;
+  }
+  let compactions = 0;
+  let contextTokens;
+  let cachedInputTokens;
+  let outputTokens;
+  for (const line of content.split("\n")) {
+    if (!line) continue;
+    if (!line.includes('"compacted"') && !line.includes('"token_count"')) {
+      continue;
+    }
+    try {
+      const obj = JSON.parse(line);
+      if (obj.type === "compacted") {
+        compactions += 1;
+        continue;
+      }
+      if (obj.type === "event_msg") {
+        const payload = obj.payload;
+        if (payload?.type === "token_count") {
+          const info = payload.info;
+          const usage = info?.last_token_usage ?? info?.total_token_usage;
+          if (usage && typeof usage.input_tokens === "number") {
+            contextTokens = usage.input_tokens;
+          }
+          if (usage && typeof usage.cached_input_tokens === "number") {
+            cachedInputTokens = usage.cached_input_tokens;
+          }
+          if (usage && typeof usage.output_tokens === "number") {
+            outputTokens = usage.output_tokens;
+          }
+        }
+      }
+    } catch {
+    }
+  }
+  return {
+    rolloutPath,
+    contextTokens,
+    cachedInputTokens,
+    outputTokens,
+    compactions
+  };
+}
+
 // src/manager.ts
 function formatDuration(ms) {
   const sec = Math.max(0, Math.round(ms / 1e3));
@@ -17418,11 +17502,25 @@ var DragonManager = class {
   constructor(options) {
     this.env = options?.env ?? process.env;
     this.config = options?.config ?? loadRuntimeConfig(this.env);
-    this.workerEntryPath = options?.workerEntryPath ?? import_node_path4.default.join(__dirname, "worker.cjs");
+    this.workerEntryPath = options?.workerEntryPath ?? import_node_path5.default.join(__dirname, "worker.cjs");
+  }
+  enrichLiveMetrics(run) {
+    if (isTerminalStatus(run.status) || !run.threadId) {
+      return run;
+    }
+    const live = inspectNativeRollout(run.threadId, this.config.codexHome);
+    if (!live) return run;
+    return {
+      ...run,
+      compactions: Math.max(run.compactions, live.compactions),
+      contextTokens: live.contextTokens ?? run.contextTokens,
+      cachedInputTokens: live.cachedInputTokens ?? run.cachedInputTokens,
+      outputTokens: live.outputTokens ?? run.outputTokens
+    };
   }
   resolveTargetDragon(name, cwd) {
     const cleanName = validateDragonName(name);
-    const baseCwd = import_node_path4.default.resolve(cwd || process.cwd());
+    const baseCwd = import_node_path5.default.resolve(cwd || process.cwd());
     const { scopeKey, scopeCwd } = resolveScope(baseCwd);
     const direct = loadDragon(this.config.stateDir, scopeKey, cleanName);
     if (direct) {
@@ -17448,8 +17546,8 @@ var DragonManager = class {
     if (!prompt) {
       throw new Error("prompt must be non-empty.");
     }
-    const baseCwd = import_node_path4.default.resolve(input.cwd || process.cwd());
-    if (!import_node_fs4.default.existsSync(baseCwd) || !import_node_fs4.default.statSync(baseCwd).isDirectory()) {
+    const baseCwd = import_node_path5.default.resolve(input.cwd || process.cwd());
+    if (!import_node_fs5.default.existsSync(baseCwd) || !import_node_fs5.default.statSync(baseCwd).isDirectory()) {
       throw new Error(`cwd does not exist or is not a directory: ${baseCwd}`);
     }
     const { scopeKey, scopeCwd } = resolveScope(baseCwd);
@@ -17473,7 +17571,7 @@ var DragonManager = class {
       this.config.hostPermission
     );
     let sessionMode = "new";
-    let resumeThreadId;
+    let resumeThreadId = input.resumeThreadId?.trim() || void 0;
     if (!dragon) {
       let effectiveCwd = baseCwd;
       let worktreePath;
@@ -17491,6 +17589,7 @@ var DragonManager = class {
         cwd: effectiveCwd,
         worktreePath,
         repoRoot,
+        threadId: resumeThreadId,
         history: [],
         lastSandbox: sandbox,
         lastModel: input.model,
@@ -17498,7 +17597,30 @@ var DragonManager = class {
         createdAt: nowIso,
         updatedAt: nowIso
       };
-      sessionMode = "new";
+      sessionMode = resumeThreadId ? "resume" : "new";
+    } else if (resumeThreadId) {
+      if (dragon.threadId && dragon.threadId !== resumeThreadId) {
+        dragon.history.push({
+          threadId: dragon.threadId,
+          archivedAt: nowIso,
+          reason: "fresh",
+          lastRunId: dragon.lastRunId
+        });
+        if (dragon.history.length > 20) {
+          dragon.history = dragon.history.slice(-20);
+        }
+      }
+      dragon.threadId = resumeThreadId;
+      if (input.cwd && !dragon.worktreePath) {
+        dragon.cwd = baseCwd;
+      }
+      dragon.lastSandbox = sandbox;
+      if (input.model !== void 0) dragon.lastModel = input.model;
+      if (input.reasoningEffort !== void 0) {
+        dragon.lastReasoningEffort = input.reasoningEffort;
+      }
+      dragon.updatedAt = nowIso;
+      sessionMode = "resume";
     } else if (input.fresh) {
       if (dragon.threadId) {
         dragon.history.push({
@@ -17547,11 +17669,11 @@ var DragonManager = class {
     }
     const runId = `${Date.now().toString(36)}-${import_node_crypto3.default.randomBytes(4).toString("hex")}`;
     const rDir = runDirPath(this.config.stateDir, runId);
-    import_node_fs4.default.mkdirSync(rDir, { recursive: true });
-    const eventsPath = import_node_path4.default.join(rDir, "events.jsonl");
-    const outputPath = import_node_path4.default.join(rDir, "last-message.txt");
-    const stderrPath = import_node_path4.default.join(rDir, "stderr.log");
-    const specPath = import_node_path4.default.join(rDir, "spec.json");
+    import_node_fs5.default.mkdirSync(rDir, { recursive: true });
+    const eventsPath = import_node_path5.default.join(rDir, "events.jsonl");
+    const outputPath = import_node_path5.default.join(rDir, "last-message.txt");
+    const stderrPath = import_node_path5.default.join(rDir, "stderr.log");
+    const specPath = import_node_path5.default.join(rDir, "spec.json");
     const run = {
       runId,
       dragonName: name,
@@ -17631,8 +17753,8 @@ var DragonManager = class {
     }
     const mode = input.mode === "any" ? "any" : "all";
     const timeoutSeconds = Math.min(
-      1800,
-      Math.max(1, Math.round(input.timeoutSeconds ?? 600))
+      3600,
+      Math.max(1, Math.round(input.timeoutSeconds ?? 900))
     );
     const maxOutputChars = input.maxOutputChars ?? 12e3;
     const deadline = Date.now() + timeoutSeconds * 1e3;
@@ -17721,7 +17843,7 @@ var DragonManager = class {
       }
       const runId = dragon.activeRunId || dragon.lastRunId;
       const run = runId ? loadRun(this.config.stateDir, runId) : null;
-      const reconciled = run ? reconcileRun(this.config.stateDir, run) : null;
+      const reconciled = run ? this.enrichLiveMetrics(reconcileRun(this.config.stateDir, run)) : null;
       const lines = [
         `## \u{1F409} ${dragon.name}`,
         `- **Workspace**: \`${dragon.cwd}\`${dragon.worktreePath ? " (worktree)" : ""}`,
@@ -17756,7 +17878,7 @@ var DragonManager = class {
       }
       return { text: lines.join("\n") };
     }
-    const scopeKey = input.allWorkspaces ? void 0 : resolveScope(import_node_path4.default.resolve(input.cwd || process.cwd())).scopeKey;
+    const scopeKey = input.allWorkspaces ? void 0 : resolveScope(import_node_path5.default.resolve(input.cwd || process.cwd())).scopeKey;
     const dragons = listDragons(this.config.stateDir, scopeKey);
     if (dragons.length === 0) {
       return {
@@ -17769,7 +17891,7 @@ var DragonManager = class {
     ];
     for (const d of dragons) {
       const r = d.activeRunId ? loadRun(this.config.stateDir, d.activeRunId) : d.lastRunId ? loadRun(this.config.stateDir, d.lastRunId) : null;
-      const rec = r ? reconcileRun(this.config.stateDir, r) : null;
+      const rec = r ? this.enrichLiveMetrics(reconcileRun(this.config.stateDir, r)) : null;
       const statusStr = rec ? isTerminalStatus(rec.status) ? rec.status : `${rec.status} (idle ${computeIdleSeconds(rec)}s)` : "idle";
       const ctxStr = rec ? `${formatTokens(rec.contextTokens)}${rec.compactions > 0 ? ` / c${rec.compactions}` : ""}` : "\u2014";
       const threadStr = d.threadId ? `\`${d.threadId.slice(0, 8)}...\`` : "\u2014";
@@ -17860,6 +17982,10 @@ var TOOLS = [
           type: "boolean",
           description: "Start a brand-new Codex thread under this dragon name (archiving the old threadId in history) instead of resuming."
         },
+        resumeThreadId: {
+          type: "string",
+          description: "Optional external Codex threadId (UUID) to adopt and resume directly under this dragon name."
+        },
         sandbox: {
           type: "string",
           enum: ["read-only", "workspace-write", "full-access"],
@@ -17905,7 +18031,7 @@ var TOOLS = [
         },
         timeoutSeconds: {
           type: "number",
-          description: "Max seconds to wait (default 600, max 1800)."
+          description: "Max seconds to wait (default 900, max 3600)."
         },
         maxOutputChars: {
           type: "number",
@@ -17998,6 +18124,7 @@ async function main() {
           prompt: String(args.prompt ?? ""),
           cwd: typeof args.cwd === "string" ? args.cwd : void 0,
           fresh: typeof args.fresh === "boolean" ? args.fresh : void 0,
+          resumeThreadId: typeof args.resumeThreadId === "string" ? args.resumeThreadId : void 0,
           sandbox: typeof args.sandbox === "string" ? args.sandbox : void 0,
           model: typeof args.model === "string" ? args.model : void 0,
           reasoningEffort: typeof args.reasoningEffort === "string" ? args.reasoningEffort : void 0,

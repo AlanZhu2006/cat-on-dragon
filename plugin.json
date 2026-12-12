@@ -5,8 +5,11 @@
   "description": "A minimal harness letting Antigravity (the Cat) drive persistent Codex sessions (the Dragons) with four clean MCP verbs and automatic host permission inheritance.",
   "logo": "assets/logo.svg",
   "author": {
-    "name": "pengyue"
+    "name": "pengyue",
+    "url": "https://github.com/pengyue-polaron"
   },
+  "homepage": "https://github.com/pengyue-polaron/cat-on-dragon",
+  "repository": "https://github.com/pengyue-polaron/cat-on-dragon",
   "suggestedPrompts": [
     "Have a dragon independently review our changes and report what we missed",
     "Start a persistent dragon for this hard refactor and check its diff when done",

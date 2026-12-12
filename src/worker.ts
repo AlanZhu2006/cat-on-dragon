@@ -22,6 +22,7 @@ export function buildCodexArgs(spec: WorkerSpec): string[] {
       args.push("--dangerously-bypass-approvals-and-sandbox");
     } else {
       args.push("-c", `sandbox_mode="${spec.sandbox}"`);
+      args.push("-c", 'approval_policy="never"');
     }
     if (spec.model) {
       args.push("-m", spec.model);
@@ -41,6 +42,7 @@ export function buildCodexArgs(spec: WorkerSpec): string[] {
       args.push("--dangerously-bypass-approvals-and-sandbox");
     } else {
       args.push("-s", spec.sandbox);
+      args.push("-c", 'approval_policy="never"');
     }
     if (spec.model) {
       args.push("-m", spec.model);

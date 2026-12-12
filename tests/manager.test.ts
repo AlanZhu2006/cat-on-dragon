@@ -20,6 +20,7 @@ const prompt = fs.readFileSync(0, "utf8").trim();
 
 const isResume = args[0] === "exec" && args[1] === "resume";
 const hasFullAccess = args.includes("--dangerously-bypass-approvals-and-sandbox");
+const hasApprovalNever = args.includes('approval_policy="never"');
 const oIdx = args.indexOf("-o");
 const outPath = oIdx !== -1 ? args[oIdx + 1] : null;
 
@@ -40,6 +41,7 @@ if (prompt.includes("SLEEP_LONG")) {
     const reply = [
       "mode=" + (isResume ? "resume" : "new"),
       "fullAccess=" + String(hasFullAccess),
+      "approvalNever=" + String(hasApprovalNever),
       "tid=" + tid,
       "prompt=" + prompt,
     ].join(" | ");
@@ -125,9 +127,10 @@ test("full lifecycle: host full-access inheritance, resume, fresh+history, diff 
       timeoutSeconds: 15,
       toolSummary: "Test alpha resume",
     });
-    assert.match(w2.text, new RegExp(`mode=resume \\| fullAccess=true \\| tid=${firstTid}`));
+    assert.match(w2.text, new RegExp(`mode=resume \\| fullAccess=true \\| approvalNever=false \\| tid=${firstTid}`));
 
-    // 3. fresh=true starts a new thread and preserves old threadId in history
+    // 3. fresh=true starts a new thread and preserves old threadId in history;
+    //    read-only passes approval_policy="never" to suppress headless warnings
     const r3 = manager.dragonRun({
       name: "alpha",
       cwd: repoDir,
@@ -143,7 +146,24 @@ test("full lifecycle: host full-access inheritance, resume, fresh+history, diff 
       timeoutSeconds: 15,
       toolSummary: "Test alpha fresh",
     });
-    assert.match(w3.text, /mode=new \| fullAccess=false/);
+    assert.match(w3.text, /mode=new \| fullAccess=false \| approvalNever=true/);
+
+    // 3b. Adopting an external Codex threadId via resumeThreadId
+    const extTid = "01a269d8-fbc2-7a93-aab0-f085572a5624";
+    const rExt = manager.dragonRun({
+      name: "adopted",
+      cwd: repoDir,
+      resumeThreadId: extTid,
+      prompt: "take over external thread",
+    });
+    assert.equal(rExt.run.sessionMode, "resume");
+    const wExt = await manager.dragonWait({
+      names: ["adopted"],
+      cwd: repoDir,
+      timeoutSeconds: 15,
+      toolSummary: "Test adopt external thread",
+    });
+    assert.match(wExt.text, new RegExp(`mode=resume \\| fullAccess=true \\| approvalNever=false \\| tid=${extTid}`));
     const { scopeKey } = resolveScope(repoDir);
     const dragonRec = loadDragon(stateDir, scopeKey, "alpha")!;
     assert.equal(dragonRec.history.length, 1);

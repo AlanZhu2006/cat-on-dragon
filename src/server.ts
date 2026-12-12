@@ -35,6 +35,11 @@ const TOOLS: Tool[] = [
           description:
             "Start a brand-new Codex thread under this dragon name (archiving the old threadId in history) instead of resuming.",
         },
+        resumeThreadId: {
+          type: "string",
+          description:
+            "Optional external Codex threadId (UUID) to adopt and resume directly under this dragon name.",
+        },
         sandbox: {
           type: "string",
           enum: ["read-only", "workspace-write", "full-access"],
@@ -86,7 +91,7 @@ const TOOLS: Tool[] = [
         },
         timeoutSeconds: {
           type: "number",
-          description: "Max seconds to wait (default 600, max 1800).",
+          description: "Max seconds to wait (default 900, max 3600).",
         },
         maxOutputChars: {
           type: "number",
@@ -189,6 +194,10 @@ async function main(): Promise<void> {
           prompt: String(args.prompt ?? ""),
           cwd: typeof args.cwd === "string" ? args.cwd : undefined,
           fresh: typeof args.fresh === "boolean" ? args.fresh : undefined,
+          resumeThreadId:
+            typeof args.resumeThreadId === "string"
+              ? args.resumeThreadId
+              : undefined,
           sandbox:
             typeof args.sandbox === "string"
               ? (args.sandbox as SandboxMode)

@@ -60,8 +60,8 @@ Most multi-agent plugins either wrap Codex as a stateless one-shot tool (losing 
 
 | Tool | Purpose |
 |---|---|
-| `dragon_run` | Start or continue a named Dragon asynchronously (`resume` by default; `fresh: true` archives the old `threadId` and starts clean; optional `reasoningEffort`, `model`, `sandbox`, `worktree`). |
-| `dragon_wait` | Zero-token background wait on one or more Dragons (`mode: "all" \| "any"`). Streams live status-bar progress and returns the Ground-Truth Header + concise reply. |
+| `dragon_run` | Start or continue a named Dragon asynchronously (`resume` by default; `fresh: true` archives the old `threadId` and starts clean; `resumeThreadId` adopts an external Codex thread; optional `reasoningEffort`, `model`, `sandbox`, `worktree`). |
+| `dragon_wait` | Zero-token background wait on one or more Dragons (`mode: "all" \| "any"`, default 15m, max 60m). Streams live status-bar progress and returns the Ground-Truth Header + concise reply. |
 | `dragon_status` | List Dragons in the workspace or inspect one Dragon's live `idleSeconds`, context tokens, compactions, thread history, `codex resume` command, and optional `git diff`. |
 | `dragon_stop` | Stop an active turn, and optionally remove the Dragon or clean up its isolated worktree. |
 
@@ -78,7 +78,7 @@ Most multi-agent plugins either wrap Codex as a stateless one-shot tool (losing 
 ## Install & Build
 
 ```bash
-git clone <your-repo-url> cat-on-dragon
+git clone https://github.com/pengyue-polaron/cat-on-dragon.git
 cd cat-on-dragon
 npm install
 npm run check           # typecheck + bundle dist/server.cjs & dist/worker.cjs + run tests
