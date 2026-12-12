@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="dragon" x1="20" y1="98" x2="108" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="cat" x1="50" y1="24" x2="80" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#sky)"/>
+  <!-- Stars -->
+  <circle cx="24" cy="26" r="1.8" fill="#E2E8F0" opacity="0.8"/>
+  <circle cx="102" cy="22" r="2.2" fill="#FDE68A" opacity="0.9"/>
+  <circle cx="94" cy="36" r="1.3" fill="#93C5FD" opacity="0.7"/>
+  <!-- Stylized Dragon Silhouette (sweeping wing & arc) -->
+  <path d="M18 96 C32 76, 56 66, 86 68 C97 69, 106 64, 112 56 C108 70, 99 80, 86 84 C65 90, 42 92, 26 104 Z" fill="url(#dragon)"/>
+  <path d="M40 78 C30 56, 42 42, 58 48 C48 54, 48 64, 56 72 Z" fill="url(#dragon)" opacity="0.85"/>
+  <!-- Stylized Cat Silhouette perched calmly on dragon's back -->
+  <path d="M56 66 C56 54, 62 46, 68 46 C74 46, 79 53, 79 65 Z" fill="url(#cat)"/>
+  <!-- Cat ears -->
+  <polygon points="59,49 58,38 66,46" fill="url(#cat)"/>
+  <polygon points="76,49 77,38 69,46" fill="url(#cat)"/>
+  <!-- Cat tail curling gracefully -->
+  <path d="M56 64 C48 64, 45 55, 50 51" stroke="#F59E0B" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Delicate silver rein connecting cat to dragon -->
+  <path d="M77 54 C87 56, 97 58, 106 58" stroke="#E2E8F0" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3 2"/>
+</svg>

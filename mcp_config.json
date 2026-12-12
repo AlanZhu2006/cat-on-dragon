@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "dragon": {
+      "command": "node",
+      "args": [
+        "./dist/server.cjs"
+      ],
+      "timeoutSeconds": 1860,
+      "tools": {
+        "dragon_run": {
+          "eager": true
+        },
+        "dragon_wait": {
+          "background": "always",
+          "eager": true
+        },
+        "dragon_status": {
+          "eager": true
+        },
+        "dragon_stop": {
+          "eager": true
+        }
+      }
+    }
+  }
+}

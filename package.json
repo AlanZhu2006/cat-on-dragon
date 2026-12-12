@@ -1,0 +1,24 @@
+{
+  "name": "cat-on-dragon",
+  "version": "0.1.0",
+  "description": "Cat-on-Dragon harness: let Antigravity (the Cat) ride persistent Codex sessions (the Dragons) with four minimal MCP verbs.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/server.cjs && esbuild src/worker.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/worker.cjs",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test --experimental-strip-types tests/*.test.ts",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.4",
+    "typescript": "^5.8.3"
+  }
+}
