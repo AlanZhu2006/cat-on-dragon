@@ -44,6 +44,9 @@ if (prompt.includes("SLEEP_LONG")) {
       "approvalNever=" + String(hasApprovalNever),
       "tid=" + tid,
       "prompt=" + prompt,
+      "online=" + String(args.includes('permissions.dragon.filesystem={":root"="read"}') &&
+        args.includes("permissions.dragon.network.enabled=true") && args.includes('default_permissions="dragon"') &&
+        !args.includes("-s") && !args.some(a => a.startsWith("sandbox_mode="))),
     ].join(" | ");
     console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: reply } }));
     console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 12345, cached_input_tokens: 8000, output_tokens: 321 } }));
@@ -149,6 +152,18 @@ test("full lifecycle: host full-access inheritance, resume, fresh+history, file 
       toolSummary: "Test alpha fresh",
     });
     assert.match(w3.text, /mode=new \| fullAccess=false \| approvalNever=true/);
+    assert.match(w3.text, /online=false/);
+    const audit = { name: "research", cwd: repoDir, prompt: "check references" };
+    assert.throws(() => manager.dragonRun({ ...audit, networkAccess: true }), /explicit sandbox/);
+    for (const [mode, online] of [["new", true], ["resume", true], ["resume", false]] as const) {
+      const result = manager.dragonRun({ ...audit, sandbox: "read-only", networkAccess: online || undefined });
+      assert.equal(result.text.includes("read-only+network"), online);
+      const report = await manager.dragonWait({
+        names: [audit.name], cwd: repoDir, timeoutSeconds: 15, toolSummary: "Check network mode",
+      });
+      assert.ok(report.text.includes(`mode=${mode} | fullAccess=false | approvalNever=true`));
+      assert.ok(report.text.includes(`online=${online}`));
+    }
 
     // 3b. Adopting an external Codex threadId via resumeThreadId
     const extTid = "01a269d8-fbc2-7a93-aab0-f085572a5624";

@@ -17546,6 +17546,9 @@ var DragonManager = class {
         dragon = loadDragon(this.config.stateDir, scopeKey, name);
       }
     }
+    if (input.networkAccess !== void 0 && input.sandbox !== "read-only") {
+      throw new Error("networkAccess requires explicit sandbox=read-only");
+    }
     const { sandbox, source: sandboxSource } = resolveSandbox(
       input.sandbox,
       this.env,
@@ -17663,6 +17666,7 @@ var DragonManager = class {
       prompt,
       sessionMode,
       sandbox,
+      networkAccess: input.networkAccess,
       sandboxSource,
       model: input.model,
       reasoningEffort: input.reasoningEffort,
@@ -17693,6 +17697,7 @@ var DragonManager = class {
       prompt,
       resumeThreadId,
       sandbox,
+      networkAccess: input.networkAccess,
       model: input.model,
       reasoningEffort: input.reasoningEffort,
       extraArgs: input.extraArgs,
@@ -17711,7 +17716,7 @@ var DragonManager = class {
     run.workerPid = workerChild.pid;
     saveRun(this.config.stateDir, run);
     const summaryLines = [
-      `${name} started (${sessionMode}, ${sandbox}) in ${dragon.cwd}`,
+      `${name} started (${sessionMode}, ${sandbox}${run.networkAccess ? "+network" : ""}) in ${dragon.cwd}`,
       ...peerNotes.length ? [
         `- **note**: other active dragon(s) sharing this cwd: ${peerNotes.join(", ")} (non-blocking)`
       ] : []
@@ -17830,7 +17835,7 @@ var DragonManager = class {
       if (reconciled) {
         const idle = computeIdleSeconds(reconciled);
         lines.push(
-          `- **Latest run**: \`${reconciled.runId}\` | status=${reconciled.status} | sandbox=${reconciled.sandbox} (${reconciled.sandboxSource}) | steps=${reconciled.stepCount} | idle=${idle}s | lastEvent=${reconciled.lastEvent || "\u2014"}`
+          `- **Latest run**: \`${reconciled.runId}\` | status=${reconciled.status} | sandbox=${reconciled.sandbox}${reconciled.networkAccess ? "+network" : ""} (${reconciled.sandboxSource}) | steps=${reconciled.stepCount} | idle=${idle}s | lastEvent=${reconciled.lastEvent || "\u2014"}`
         );
         lines.push(
           `- **Context**: tokens=${formatTokens(reconciled.contextTokens)} | cached=${formatTokens(reconciled.cachedInputTokens)} | out=${formatTokens(reconciled.outputTokens)} | compactions=${reconciled.compactions}`
@@ -17864,7 +17869,7 @@ var DragonManager = class {
       const ctxStr = rec ? `${formatTokens(rec.contextTokens)}${rec.compactions > 0 ? ` / c${rec.compactions}` : ""}` : "\u2014";
       const threadStr = d.threadId ? `\`${d.threadId.slice(0, 8)}...\`` : "\u2014";
       rows.push(
-        `| **${d.name}** | ${statusStr} | ${rec?.stepCount ?? 0} | ${ctxStr} | ${d.lastSandbox} | ${threadStr} |`
+        `| **${d.name}** | ${statusStr} | ${rec?.stepCount ?? 0} | ${ctxStr} | ${d.lastSandbox}${rec?.networkAccess ? "+network" : ""} | ${threadStr} |`
       );
     }
     return { text: rows.join("\n") };
@@ -17953,6 +17958,10 @@ var TOOLS = [
         resumeThreadId: {
           type: "string",
           description: "Optional external Codex threadId (UUID) to adopt and resume directly under this dragon name."
+        },
+        networkAccess: {
+          type: "boolean",
+          description: "Set true with explicit sandbox=read-only for online research, paper or API verification via HTTP. Repeat on resume. Local audits stay offline."
         },
         sandbox: {
           type: "string",
@@ -18087,7 +18096,11 @@ async function main() {
     const progressToken = request.params._meta?.progressToken;
     try {
       if (name === "dragon_run") {
+        if (args.networkAccess !== void 0 && typeof args.networkAccess !== "boolean") {
+          throw new Error("networkAccess must be a boolean");
+        }
         const result = manager.dragonRun({
+          networkAccess: args.networkAccess,
           name: String(args.name ?? ""),
           prompt: String(args.prompt ?? ""),
           cwd: typeof args.cwd === "string" ? args.cwd : void 0,

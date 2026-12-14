@@ -14,46 +14,33 @@ import type { RunRecord, WorkerSpec } from "./types.ts";
 export function buildCodexArgs(spec: WorkerSpec): string[] {
   const args: string[] = [...spec.codexPrefixArgs];
 
-  if (spec.resumeThreadId) {
-    args.push("exec", "resume", "--json", "--skip-git-repo-check");
-    args.push("-o", spec.outputPath);
-    if (spec.sandbox === "full-access") {
-      args.push("--dangerously-bypass-approvals-and-sandbox");
-    } else {
-      args.push("-c", `sandbox_mode="${spec.sandbox}"`);
-      args.push("-c", 'approval_policy="never"');
-    }
-    if (spec.model) {
-      args.push("-m", spec.model);
-    }
-    if (spec.reasoningEffort) {
-      args.push("-c", `model_reasoning_effort="${spec.reasoningEffort}"`);
-    }
-    if (spec.extraArgs?.length) {
-      args.push(...spec.extraArgs);
-    }
-    args.push(spec.resumeThreadId, "-");
+  args.push("exec");
+  if (spec.resumeThreadId) args.push("resume");
+  args.push("--json", "--skip-git-repo-check", "-o", spec.outputPath);
+  if (!spec.resumeThreadId) args.push("-C", spec.cwd);
+
+  if (spec.sandbox === "full-access") {
+    args.push("--dangerously-bypass-approvals-and-sandbox");
   } else {
-    args.push("exec", "--json", "--skip-git-repo-check");
-    args.push("-o", spec.outputPath);
-    args.push("-C", spec.cwd);
-    if (spec.sandbox === "full-access") {
-      args.push("--dangerously-bypass-approvals-and-sandbox");
+    if (spec.sandbox === "read-only" && spec.networkAccess) {
+      // Named permissions replace legacy sandbox_mode for both exec and resume.
+      args.push("-c", 'permissions.dragon.filesystem={":root"="read"}',
+        "-c", "permissions.dragon.network.enabled=true",
+        "-c", 'default_permissions="dragon"');
+    } else if (spec.resumeThreadId) {
+      args.push("-c", `sandbox_mode="${spec.sandbox}"`);
     } else {
       args.push("-s", spec.sandbox);
-      args.push("-c", 'approval_policy="never"');
     }
-    if (spec.model) {
-      args.push("-m", spec.model);
-    }
-    if (spec.reasoningEffort) {
-      args.push("-c", `model_reasoning_effort="${spec.reasoningEffort}"`);
-    }
-    if (spec.extraArgs?.length) {
-      args.push(...spec.extraArgs);
-    }
-    args.push("-");
+    args.push("-c", 'approval_policy="never"');
   }
+  if (spec.model) args.push("-m", spec.model);
+  if (spec.reasoningEffort) {
+    args.push("-c", `model_reasoning_effort="${spec.reasoningEffort}"`);
+  }
+  if (spec.extraArgs?.length) args.push(...spec.extraArgs);
+  if (spec.resumeThreadId) args.push(spec.resumeThreadId);
+  args.push("-");
 
   return args;
 }

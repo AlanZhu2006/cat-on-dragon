@@ -15,6 +15,7 @@ description: >-
 `dragon_run(name, prompt, ...)` starts a turn in the current Git repository or working directory. A name resumes its thread in that workspace. Use `fresh: true` to archive the current thread and start over, or `resumeThreadId` to adopt an existing thread.
 
 - Set `sandbox: "read-only"` explicitly on every read-only turn, including resumes. Each call resolves permissions independently, in order from explicit setting to `CRD_DEFAULT_SANDBOX` to the host default. Check the reported permission.
+- For literature reviews, current documentation or other external verification, also set `networkAccess: true` each turn. Check for `read-only+network`, use public HTTP APIs via curl even without a search tool, and request source links. Keep private material local. If blocked, report incomplete verification and resume the same Dragon with the correct permissions; never grant write access to fix networking.
 - Omit `reasoningEffort` for the configured default. Override with `medium`, `high` or `xhigh` as needed.
 - Use `worktree: true` on a new Dragon for an isolated Git checkout.
 

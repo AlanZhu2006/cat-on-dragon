@@ -40,6 +40,10 @@ const TOOLS: Tool[] = [
           description:
             "Optional external Codex threadId (UUID) to adopt and resume directly under this dragon name.",
         },
+        networkAccess: {
+          type: "boolean",
+          description: "Set true with explicit sandbox=read-only for online research, paper or API verification via HTTP. Repeat on resume. Local audits stay offline.",
+        },
         sandbox: {
           type: "string",
           enum: ["read-only", "workspace-write", "full-access"],
@@ -189,7 +193,11 @@ async function main(): Promise<void> {
 
     try {
       if (name === "dragon_run") {
+        if (args.networkAccess !== undefined && typeof args.networkAccess !== "boolean") {
+          throw new Error("networkAccess must be a boolean");
+        }
         const result = manager.dragonRun({
+          networkAccess: args.networkAccess,
           name: String(args.name ?? ""),
           prompt: String(args.prompt ?? ""),
           cwd: typeof args.cwd === "string" ? args.cwd : undefined,

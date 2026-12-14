@@ -38,6 +38,7 @@ export interface DragonRunInput {
   fresh?: boolean;
   resumeThreadId?: string;
   sandbox?: SandboxMode | string;
+  networkAccess?: boolean;
   model?: string;
   reasoningEffort?: ReasoningEffort;
   worktree?: boolean;
@@ -218,6 +219,9 @@ export class DragonManager {
       }
     }
 
+    if (input.networkAccess !== undefined && input.sandbox !== "read-only") {
+      throw new Error("networkAccess requires explicit sandbox=read-only");
+    }
     const { sandbox, source: sandboxSource } = resolveSandbox(
       input.sandbox,
       this.env,
@@ -345,6 +349,7 @@ export class DragonManager {
       prompt,
       sessionMode,
       sandbox,
+      networkAccess: input.networkAccess,
       sandboxSource,
       model: input.model,
       reasoningEffort: input.reasoningEffort,
@@ -377,6 +382,7 @@ export class DragonManager {
       prompt,
       resumeThreadId,
       sandbox,
+      networkAccess: input.networkAccess,
       model: input.model,
       reasoningEffort: input.reasoningEffort,
       extraArgs: input.extraArgs,
@@ -398,7 +404,7 @@ export class DragonManager {
     saveRun(this.config.stateDir, run);
 
     const summaryLines = [
-      `${name} started (${sessionMode}, ${sandbox}) in ${dragon.cwd}`,
+      `${name} started (${sessionMode}, ${sandbox}${run.networkAccess ? "+network" : ""}) in ${dragon.cwd}`,
       ...(peerNotes.length
         ? [
             `- **note**: other active dragon(s) sharing this cwd: ${peerNotes.join(", ")} (non-blocking)`,
@@ -550,7 +556,7 @@ export class DragonManager {
       if (reconciled) {
         const idle = computeIdleSeconds(reconciled);
         lines.push(
-          `- **Latest run**: \`${reconciled.runId}\` | status=${reconciled.status} | sandbox=${reconciled.sandbox} (${reconciled.sandboxSource}) | steps=${reconciled.stepCount} | idle=${idle}s | lastEvent=${reconciled.lastEvent || "—"}`
+          `- **Latest run**: \`${reconciled.runId}\` | status=${reconciled.status} | sandbox=${reconciled.sandbox}${reconciled.networkAccess ? "+network" : ""} (${reconciled.sandboxSource}) | steps=${reconciled.stepCount} | idle=${idle}s | lastEvent=${reconciled.lastEvent || "—"}`
         );
         lines.push(
           `- **Context**: tokens=${formatTokens(reconciled.contextTokens)} | cached=${formatTokens(reconciled.cachedInputTokens)} | out=${formatTokens(reconciled.outputTokens)} | compactions=${reconciled.compactions}`
@@ -603,7 +609,7 @@ export class DragonManager {
         : "—";
       const threadStr = d.threadId ? `\`${d.threadId.slice(0, 8)}...\`` : "—";
       rows.push(
-        `| **${d.name}** | ${statusStr} | ${rec?.stepCount ?? 0} | ${ctxStr} | ${d.lastSandbox} | ${threadStr} |`
+        `| **${d.name}** | ${statusStr} | ${rec?.stepCount ?? 0} | ${ctxStr} | ${d.lastSandbox}${rec?.networkAccess ? "+network" : ""} | ${threadStr} |`
       );
     }
 

@@ -50,6 +50,7 @@ export interface RunRecord {
   prompt: string;
   sessionMode: "new" | "resume" | "fresh";
   sandbox: SandboxMode;
+  networkAccess?: boolean;
   sandboxSource: SandboxSource;
   model?: string;
   reasoningEffort?: ReasoningEffort;
@@ -87,6 +88,7 @@ export interface WorkerSpec {
   prompt: string;
   resumeThreadId?: string;
   sandbox: SandboxMode;
+  networkAccess?: boolean;
   model?: string;
   reasoningEffort?: ReasoningEffort;
   extraArgs?: string[];
