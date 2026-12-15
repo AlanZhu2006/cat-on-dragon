@@ -5,75 +5,85 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import { DragonManager } from "./manager.ts";
-import type { ReasoningEffort, SandboxMode } from "./types.ts";
+import { validateDragonName } from "./registry.ts";
+import { DragonManager, type DragonRunInput, type ProgressCallback } from "./manager.ts";
+
+const taskFields = {
+  name: {
+    type: "string",
+    description:
+      "Short dragon name (e.g. 'refactor', 'audit', 'sim'). Unique per workspace.",
+  },
+  prompt: {
+    type: "string",
+    description: "Task or follow-up instruction for this dragon.",
+  },
+  cwd: {
+    type: "string",
+    description:
+      "Working directory path. Defaults to current workspace directory.",
+  },
+  fresh: {
+    type: "boolean",
+    description:
+      "Start a brand-new Codex thread under this dragon name (archiving the old threadId in history) instead of resuming.",
+  },
+  resumeThreadId: {
+    type: "string",
+    description:
+      "Optional external Codex threadId (UUID) to adopt and resume directly under this dragon name.",
+  },
+  networkAccess: {
+    type: "boolean",
+    description: "Set true with explicit sandbox=read-only for online research, paper or API verification via HTTP. Repeat on resume. Local audits stay offline.",
+  },
+  sandbox: {
+    type: "string",
+    enum: ["read-only", "workspace-write", "full-access"],
+    description:
+      "Overrides CRD_DEFAULT_SANDBOX and host defaults for this turn only. Use read-only explicitly for audits.",
+  },
+  model: {
+    type: "string",
+    description:
+      "Optional Codex model override. Omit to use Codex CLI default.",
+  },
+  reasoningEffort: {
+    type: "string",
+    enum: ["minimal", "low", "medium", "high", "xhigh", "ultra"],
+    description:
+      "Optional reasoning effort override for this turn (e.g. 'high' for hard design/audits, 'medium' for routine coding).",
+  },
+  worktree: {
+    type: "boolean",
+    description:
+      "Opt-in isolated Git worktree for a newly created dragon (default false). Never auto-deleted unless dragon_stop(cleanupWorktree=true).",
+  },
+};
 
 const TOOLS: Tool[] = [
   {
     name: "dragon_run",
     description:
-      "Start or continue a persistent named Codex session (Dragon) asynchronously. If the named dragon already exists, resumes its threadId by default; pass fresh=true to start a clean thread while preserving previous threadIds in history. Set sandbox=read-only explicitly for each read-only turn, including resumes.",
+      "Run Codex in the background and receive results automatically. Use name + prompt for one Dragon, or tasks for parallel Dragons with ONE combined reply. No extra dragon_wait. Names resume by default. Set sandbox=read-only explicitly on every audit turn.",
     inputSchema: {
       type: "object",
       properties: {
-        name: {
-          type: "string",
-          description:
-            "Short dragon name (e.g. 'refactor', 'audit', 'sim'). Unique per workspace.",
+        ...taskFields,
+        tasks: {
+          type: "array",
+          minItems: 1,
+          description: "Instead of name + prompt. Use distinct names. Each item takes its own options. A top-level cwd applies to all unless overridden.",
+          items: { type: "object", properties: taskFields, required: ["name", "prompt"] },
         },
-        prompt: {
-          type: "string",
-          description: "Task or follow-up instruction for this dragon.",
-        },
-        cwd: {
-          type: "string",
-          description:
-            "Working directory path. Defaults to current workspace directory.",
-        },
-        fresh: {
-          type: "boolean",
-          description:
-            "Start a brand-new Codex thread under this dragon name (archiving the old threadId in history) instead of resuming.",
-        },
-        resumeThreadId: {
-          type: "string",
-          description:
-            "Optional external Codex threadId (UUID) to adopt and resume directly under this dragon name.",
-        },
-        networkAccess: {
-          type: "boolean",
-          description: "Set true with explicit sandbox=read-only for online research, paper or API verification via HTTP. Repeat on resume. Local audits stay offline.",
-        },
-        sandbox: {
-          type: "string",
-          enum: ["read-only", "workspace-write", "full-access"],
-          description:
-            "Overrides CRD_DEFAULT_SANDBOX and host defaults for this turn only. Use read-only explicitly for audits.",
-        },
-        model: {
-          type: "string",
-          description:
-            "Optional Codex model override. Omit to use Codex CLI default.",
-        },
-        reasoningEffort: {
-          type: "string",
-          enum: ["minimal", "low", "medium", "high", "xhigh", "ultra"],
-          description:
-            "Optional reasoning effort override for this turn (e.g. 'high' for hard design/audits, 'medium' for routine coding).",
-        },
-        worktree: {
-          type: "boolean",
-          description:
-            "Opt-in isolated Git worktree for a newly created dragon (default false). Never auto-deleted unless dragon_stop(cleanupWorktree=true).",
-        },
+        toolSummary: { type: "string", description: "Short task label shown while running." },
       },
-      required: ["name", "prompt"],
     },
   },
   {
     name: "dragon_wait",
     description:
-      "Wait for one or more dragons. Returns status, elapsed time, context usage and the reply. A timeout leaves unfinished runs active.",
+      "Recover results after a disconnect or timeout. Only use if the original background task is no longer attached. Never resubmit running work.",
     inputSchema: {
       type: "object",
       properties: {
@@ -95,7 +105,7 @@ const TOOLS: Tool[] = [
         },
         timeoutSeconds: {
           type: "number",
-          description: "Max seconds to wait (default 900, max 3600).",
+          description: "Max seconds to wait (default and maximum 86400).",
         },
         maxOutputChars: {
           type: "number",
@@ -117,7 +127,7 @@ const TOOLS: Tool[] = [
   {
     name: "dragon_status",
     description:
-      "List dragons or inspect one by name for context, logs and resume details. Set includeHistory to see past thread IDs. Use dragon_wait for waiting.",
+      "List dragons or inspect one by name for context, logs and resume details. Set includeHistory to see past thread IDs. Active dragon_run calls already wait.",
     inputSchema: {
       type: "object",
       properties: {
@@ -174,11 +184,42 @@ const TOOLS: Tool[] = [
   },
 ];
 
+function parseTasks(args: Record<string, unknown>): DragonRunInput[] {
+  if (args.cwd !== undefined && typeof args.cwd !== "string") throw new Error("Invalid cwd.");
+  const batch = args.tasks !== undefined;
+  if (batch && Object.keys(taskFields).some(k => k !== "cwd" && args[k] !== undefined)) {
+    throw new Error("Use either name + prompt or tasks. Put per-Dragon options inside each task.");
+  }
+  const items = batch ? args.tasks : [args];
+  if (!Array.isArray(items) || !items.length) throw new Error("Expected at least one task.");
+  const names = new Set<string>();
+  return items.map(item => {
+    if (!item || typeof item.name !== "string" || typeof item.prompt !== "string" || !item.prompt.trim())
+      throw new Error("Every Dragon needs a name and prompt.");
+    const name = validateDragonName(item.name);
+    if (names.has(name)) throw new Error("Duplicate Dragon name: " + name);
+    names.add(name);
+    for (const [key, field] of Object.entries(taskFields)) {
+      if (item[key] === undefined) continue;
+      if (typeof item[key] !== field.type || ("enum" in field && !field.enum.includes(item[key])))
+        throw new Error("Invalid " + key + " for " + name);
+    }
+    if (item.networkAccess !== undefined && item.sandbox !== "read-only")
+      throw new Error("networkAccess requires explicit sandbox=read-only");
+    return {
+      name, prompt: item.prompt, cwd: item.cwd ?? args.cwd,
+      fresh: item.fresh, resumeThreadId: item.resumeThreadId,
+      networkAccess: item.networkAccess, sandbox: item.sandbox,
+      model: item.model, reasoningEffort: item.reasoningEffort, worktree: item.worktree,
+    };
+  });
+}
+
 async function main(): Promise<void> {
   const manager = new DragonManager();
 
   const server = new Server(
-    { name: "cat-on-dragon", version: "0.1.0" },
+    { name: "cat-on-dragon", version: "0.2.0" },
     { capabilities: { tools: {} } }
   );
 
@@ -186,39 +227,39 @@ async function main(): Promise<void> {
     tools: TOOLS,
   }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler(CallToolRequestSchema, async (request, { signal }) => {
     const { name, arguments: rawArgs } = request.params;
     const args = (rawArgs ?? {}) as Record<string, unknown>;
     const progressToken = request.params._meta?.progressToken;
 
+    const progress: ProgressCallback | undefined = progressToken === undefined ? undefined :
+      (message, tick) => {
+        void server.notification({
+          method: "notifications/progress",
+          params: { progressToken, progress: tick, message },
+        }).catch(() => {}); // A disconnected client can reattach to the detached worker.
+      };
+
     try {
       if (name === "dragon_run") {
-        if (args.networkAccess !== undefined && typeof args.networkAccess !== "boolean") {
-          throw new Error("networkAccess must be a boolean");
+        const tasks = parseTasks(args);
+        const notes = new Set<string>();
+        const errors: string[] = [];
+        const targets = [];
+        for (const task of tasks) {
+          try {
+            const { run, text } = manager.dragonRun(task);
+            targets.push({ name: run.dragonName, runId: run.runId });
+            for (const note of text.split("\n").slice(1)) notes.add(note);
+          } catch (error) {
+            errors.push(task.name + " | NOT STARTED | " + (error instanceof Error ? error.message : error));
+          }
         }
-        const result = manager.dragonRun({
-          networkAccess: args.networkAccess,
-          name: String(args.name ?? ""),
-          prompt: String(args.prompt ?? ""),
-          cwd: typeof args.cwd === "string" ? args.cwd : undefined,
-          fresh: typeof args.fresh === "boolean" ? args.fresh : undefined,
-          resumeThreadId:
-            typeof args.resumeThreadId === "string"
-              ? args.resumeThreadId
-              : undefined,
-          sandbox:
-            typeof args.sandbox === "string"
-              ? (args.sandbox as SandboxMode)
-              : undefined,
-          model: typeof args.model === "string" ? args.model : undefined,
-          reasoningEffort:
-            typeof args.reasoningEffort === "string"
-              ? (args.reasoningEffort as ReasoningEffort)
-              : undefined,
-          worktree:
-            typeof args.worktree === "boolean" ? args.worktree : undefined,
-        });
-        return { content: [{ type: "text", text: result.text }] };
+        // Bind exact runs, even when a sibling could not start or a name is reused.
+        if (!targets.length) throw new Error(errors.join("\n"));
+        const result = await manager.waitForRuns(targets, { signal }, progress);
+        const text = [...errors, ...notes, result.text].join("\n");
+        return { content: [{ type: "text", text }] };
       }
 
       if (name === "dragon_wait") {
@@ -238,24 +279,9 @@ async function main(): Promise<void> {
               typeof args.maxOutputChars === "number"
                 ? args.maxOutputChars
                 : undefined,
-            toolSummary:
-              typeof args.toolSummary === "string"
-                ? args.toolSummary
-                : undefined,
+            signal,
           },
-          progressToken !== undefined
-            ? (message, progress, total) => {
-                void server.notification({
-                  method: "notifications/progress",
-                  params: {
-                    progressToken,
-                    progress,
-                    ...(total !== undefined ? { total } : {}),
-                    message,
-                  },
-                });
-              }
-            : undefined
+          progress
         );
         return { content: [{ type: "text", text: result.text }] };
       }
@@ -304,6 +330,8 @@ async function main(): Promise<void> {
   });
 
   const transport = new StdioServerTransport();
+  // EOF must release pending waits without terminating the detached workers.
+  process.stdin.once("end", () => { void server.close(); });
   await server.connect(transport);
 }
 

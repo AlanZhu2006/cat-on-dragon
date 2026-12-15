@@ -65,6 +65,9 @@ console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 500,
     });
     const runText = (runRes.content as Array<{ text: string }>)[0].text;
     assert.match(runText, /full-access/);
+    assert.match(runText, /scout \| COMPLETED/);
+    assert.match(runText, /echo:hello dragon$/);
+    assert.ok(listed.tools.find(t => t.name === "dragon_run")!.inputSchema.properties?.tasks);
 
     const waitRes = await client.callTool({
       name: "dragon_wait",
@@ -98,4 +101,111 @@ console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 500,
     await client.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("launch and recovery are background tools with transport headroom", () => {
+  const config = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../mcp_config.json"), "utf8"));
+  const server = config.mcpServers.dragon;
+  for (const tool of ["dragon_run", "dragon_wait"]) {
+    assert.equal(server.tools[tool].background, "always");
+  }
+  assert.ok(server.timeoutSeconds > 86400);
+});
+
+async function fixture(t: test.TestContext) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "crd-auto-"));
+  const fake = path.join(tmp, "fake.mjs");
+  const log = path.join(tmp, "calls");
+  fs.writeFileSync(fake, `#!/usr/bin/env node
+import fs from "node:fs";
+const prompt = fs.readFileSync(0, "utf8");
+fs.appendFileSync(process.env.TEST_LOG, prompt + "\\n");
+if (prompt === "fail") process.exit(7);
+if (prompt === "long") await new Promise(r => setTimeout(r, 1450));
+if (prompt === "slow") await new Promise(r => setTimeout(r, 700));
+console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:"result-" + prompt}}));
+`, { mode: 0o755 });
+  const clients = new Set<Client>();
+  t.after(async () => {
+    for (const client of clients) await client.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+  async function connect() {
+    const client = new Client({ name: "dragon-test", version: "1" }, { capabilities: {} });
+    clients.add(client);
+    await client.connect(new StdioClientTransport({
+      command: process.execPath, args: [SERVER_CJS],
+      env: { ...process.env, TEST_LOG: log, CRD_CODEX_BIN: fake, CRD_STATE_DIR: path.join(tmp,"state") },
+    }));
+    return {
+      close: () => client.close(),
+      call: async (name: string, args: Record<string,unknown>, onprogress?: () => void) => {
+        const r = await client.callTool({ name, arguments: { cwd: tmp, ...args } }, undefined, { timeout: 8000, onprogress });
+        return (r.content as Array<{text: string}>)[0].text;
+      },
+    };
+  }
+  return { connect, calls: () => fs.readFileSync(log,"utf8").trim().split("\n").sort() };
+}
+
+test("one batch returns all outcomes, even if a sibling fails or cannot start", async t => {
+  const { connect, calls } = await fixture(t);
+  const { call } = await connect();
+  const tasks = [{name:"alpha",prompt:"slow"},{name:"beta",prompt:"quick",sandbox:"read-only"}];
+  assert.match(await call("dragon_run", { tasks: [tasks[0],tasks[0]] }), /Duplicate/);
+  assert.match(await call("dragon_run", { tasks: [tasks[0],{name:"bad",prompt:"fail",sandbox:"typo"}] }), /Invalid sandbox/);
+  const reply = await call("dragon_run", { tasks: [...tasks,{name:"gamma",prompt:"fail"},
+    {name:"missing",prompt:"no",cwd:"/nonexistent-dragon-cwd"}] });
+  assert.match(reply, /alpha \| COMPLETED/);
+  assert.match(reply, /beta \| COMPLETED/);
+  assert.match(reply, /gamma \| FAILED/);
+  assert.match(reply, /missing \| NOT STARTED/);
+  assert.match(reply, /result-slow/);
+  assert.match(reply, /result-quick/);
+  assert.deepEqual(calls(), ["fail","quick","slow"]);
+});
+
+test("reconnect attaches to an interrupted background call without another launch", async t => {
+  const { connect, calls } = await fixture(t);
+  const first = await connect();
+  let ready!: () => void;
+  const started = new Promise<void>(resolve => { ready = resolve; });
+  const pending = first.call("dragon_run",{name:"keeper",prompt:"slow"},ready);
+  const closed = assert.rejects(pending);
+  await Promise.race([started,pending]);
+  await first.close();
+  await closed;
+  const second = await connect();
+  const reply = await second.call("dragon_wait", { names: ["keeper"] });
+  assert.match(reply,/keeper \| COMPLETED/);
+  assert.deepEqual(calls(),["slow"]);
+});
+
+test("stopping one member does not lose the other member or follow a reused name", async t => {
+  const { connect } = await fixture(t);
+  const { call } = await connect();
+  let ready!: () => void;
+  const started = new Promise<void>(resolve => { ready = resolve; });
+  const pending = call("dragon_run",{tasks:[{name:"left",prompt:"slow"},{name:"right",prompt:"slow"}]},ready);
+  await Promise.race([started,pending]);
+  await call("dragon_stop",{name:"left",remove:true});
+  const other = await call("dragon_run",{name:"left",prompt:"replacement"});
+  const report = await pending;
+  assert.match(other,/result-replacement/);
+  assert.match(report,/left \| STOPPED/);
+  assert.match(report,/right \| COMPLETED/);
+  assert.doesNotMatch(report,/replacement/);
+});
+
+test("a short recovery timeout leaves the original request and worker intact", async t => {
+  const { connect, calls } = await fixture(t);
+  const { call } = await connect();
+  let ready!: () => void;
+  const started = new Promise<void>(resolve => { ready = resolve; });
+  const pending = call("dragon_run", { name: "long", prompt: "long" }, ready);
+  await Promise.race([started, pending]);
+  const snapshot = await call("dragon_wait", { names: ["long"], timeoutSeconds: 1 });
+  assert.match(snapshot, /STILL RUNNING/);
+  assert.match(await pending, /result-long/);
+  assert.deepEqual(calls(), ["long"]);
 });

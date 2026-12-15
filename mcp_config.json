@@ -5,9 +5,10 @@
       "args": [
         "./dist/server.cjs"
       ],
-      "timeoutSeconds": 3660,
+      "timeoutSeconds": 86460,
       "tools": {
         "dragon_run": {
+          "background": "always",
           "eager": true
         },
         "dragon_wait": {

@@ -25,12 +25,12 @@ Most multi-agent plugins either wrap Codex as a stateless one-shot tool (losing 
 
 1. **One conversational partner**: you only talk to Antigravity; Codex stays behind a tiny 4-verb control plane.
 2. **Named, persistent Dragons**: each Dragon remembers its Codex `threadId` across turns—and Antigravity decides freely when to `resume`, start `fresh` (keeping old `threadId`s in history), adopt an existing external thread (`resumeThreadId`), or spin up a read-only Dragon for review.
-3. **Compact replies**: `dragon_wait` returns status, duration, context size, compactions and the reply. Use `dragon_status` for diagnostics. Verify changes directly in the workspace.
+3. **Compact replies**: `dragon_run` returns status, duration, context size, compactions and the reply. Use `dragon_status` for diagnostics. Verify changes directly in the workspace.
 4. **Per-turn permissions**: explicit `sandbox` takes precedence over `CRD_DEFAULT_SANDBOX`, then host defaults apply. Set `sandbox: "read-only"` on each audit turn, including resumes.
    For public web/API verification add `networkAccess: true` alongside explicit `sandbox: "read-only"` on each turn (requires Codex named permissions). Look for `read-only+network`. This enables outbound requests, not a search tool. Do not send private data.
 
 The plugin bundles [collaboration principles](rules/AGENTS.md) and a [tool guide](skills/cat-on-dragon/SKILL.md). Maintain both here. No separate user rule is required.
-5. **Detached durability & native scheduling**: Dragons run in detached worker processes that survive MCP reconnects. Wait with zero-token `dragon_wait`, and pair with Antigravity's native `schedule` for multi-stage or overnight loops.
+5. **Detached durability & native scheduling**: Dragons run in detached worker processes that survive MCP reconnects. After a disconnect, recover an existing run with `dragon_wait`. Workers survive a timeout or dropped connection. The pending MCP request itself ends on disconnect.
 
 ---
 
@@ -46,12 +46,29 @@ The plugin bundles [collaboration principles](rules/AGENTS.md) and a [tool guide
 
 | Tool | Purpose |
 |---|---|
-| `dragon_run` | Start or continue a named Dragon asynchronously (`resume` by default; `fresh: true` archives the old `threadId` and starts clean; `resumeThreadId` adopts an external Codex thread; optional `reasoningEffort`, `model`, `sandbox`, `worktree`). |
-| `dragon_wait` | Zero-token background wait on one or more Dragons (`mode: "all" \| "any"`, default 15m, max 60m). Streams live status-bar progress and returns run details and the reply. |
+| `dragon_run` | Start or resume a named Dragon in the background and collect its result. Pass `tasks` to launch a batch with one combined reply. |
+| `dragon_wait` | Recover pending or finished work after a timeout or disconnect. Wait for all or any. |
 | `dragon_status` | List Dragons or inspect a named run for context, cache usage, logs and the resume command. Use `includeHistory: true` for previous thread IDs. |
 | `dragon_stop` | Stop an active turn, and optionally remove the Dragon or clean up its isolated worktree. |
 
 ---
+
+### One call, one notification
+
+Antigravity runs `dragon_run` as a background tool. Use a single `name` and `prompt`, or group independent tasks in one call.
+
+```json
+{
+  "tasks": [
+    {"name":"audit","prompt":"Review the implementation.","sandbox":"read-only"},
+    {"name":"tests","prompt":"Run the regression suite.","sandbox":"workspace-write"}
+  ]
+}
+```
+
+The plugin starts both workers and collects results in request order. Each entry reports its own outcome. A batch waits for all entries, including slower ones. Use separate calls when an early result needs immediate attention.
+
+The plugin waits up to 24 hours per call. The host may end a request sooner. If the original wait is gone, call `dragon_wait` on the same names and workspace. Use `dragon_stop` to stop actual work. After upgrading, reload the plugin in Antigravity or open a fresh session so the background setting takes effect.
 
 ## Requirements
 

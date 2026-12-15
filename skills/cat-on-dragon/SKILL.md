@@ -12,7 +12,9 @@ description: >-
 
 ## Start or continue
 
-`dragon_run(name, prompt, ...)` starts a turn in the current Git repository or working directory. A name resumes its thread in that workspace. Use `fresh: true` to archive the current thread and start over, or `resumeThreadId` to adopt an existing thread.
+`dragon_run(name, prompt, ...)` starts a background task and returns its result on completion. No extra wait is needed. A name resumes its thread in that workspace. Use `fresh: true` to archive the current thread and start over, or `resumeThreadId` to adopt an existing thread.
+
+For independent work, use one call with `tasks: [{name, prompt, ...}, ...]` for one combined notification. Each task needs a unique name and its own options. You can share a top-level `cwd`. Use separate calls only for independent notifications.
 
 - Set `sandbox: "read-only"` explicitly on every read-only turn, including resumes. Each call resolves permissions independently, in order from explicit setting to `CRD_DEFAULT_SANDBOX` to the host default. Check the reported permission.
 - For literature reviews, current documentation or other external verification, also set `networkAccess: true` each turn. Check for `read-only+network`, use public HTTP APIs via curl even without a search tool, and request source links. Keep private material local. If blocked, report incomplete verification and resume the same Dragon with the correct permissions; never grant write access to fix networking.
@@ -21,7 +23,7 @@ description: >-
 
 ## Wait and recover
 
-Use `dragon_wait(names, toolSummary, mode?, timeoutSeconds?)` for background waits. The default waits for all runs. With `mode: "any"`, other runs may still be active. After a timeout, wait again on the same names. Avoid polling.
+Only after a lost background task or timeout, use `dragon_wait(names, toolSummary, mode?, timeoutSeconds?)` to collect existing runs. Check active waits first. The default is all results, up to 24 hours. A timeout leaves workers running. With `mode: "any"`, other runs may still need a wait. Never resubmit just to recover a result.
 
 `dragon_status()` lists the workspace. Pass `allWorkspaces: true` to list all workspaces. Pass a name for run details, cache usage, logs and the resume command. Add `includeHistory: true` for archived thread IDs.
 

@@ -17038,6 +17038,185 @@ var StdioServerTransport = class {
   }
 };
 
+// src/registry.ts
+var import_node_crypto2 = __toESM(require("node:crypto"), 1);
+var import_node_fs2 = __toESM(require("node:fs"), 1);
+var import_node_path2 = __toESM(require("node:path"), 1);
+
+// src/git.ts
+var import_node_child_process = require("node:child_process");
+var import_node_crypto = __toESM(require("node:crypto"), 1);
+var import_node_fs = __toESM(require("node:fs"), 1);
+var import_node_path = __toESM(require("node:path"), 1);
+function runGit(cwd, args, timeoutMs = 5e3) {
+  try {
+    return (0, import_node_child_process.execFileSync)("git", args, {
+      cwd,
+      encoding: "utf8",
+      timeout: timeoutMs,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+  } catch {
+    return null;
+  }
+}
+function getGitRoot(cwd) {
+  const out = runGit(cwd, ["rev-parse", "--show-toplevel"]);
+  if (!out) return null;
+  const trimmed = out.trim();
+  return trimmed ? import_node_path.default.resolve(trimmed) : null;
+}
+function createDragonWorktree(cwd, dragonName, stateDir) {
+  const repoRoot = getGitRoot(cwd);
+  if (!repoRoot) {
+    throw new Error(
+      `worktree=true requires a Git repository, but "${cwd}" is not inside a Git repo.`
+    );
+  }
+  const safeName = dragonName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 32);
+  const hash = import_node_crypto.default.createHash("sha256").update(`${repoRoot}:${dragonName}:${Date.now()}`).digest("hex").slice(0, 8);
+  const worktreesDir = import_node_path.default.join(stateDir, "worktrees");
+  import_node_fs.default.mkdirSync(worktreesDir, { recursive: true });
+  const worktreePath = import_node_path.default.join(worktreesDir, `${safeName}-${hash}`);
+  (0, import_node_child_process.execFileSync)("git", ["worktree", "add", "--detach", worktreePath, "HEAD"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    timeout: 15e3,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  return { repoRoot, worktreePath };
+}
+function removeDragonWorktree(repoRoot, worktreePath) {
+  if (!import_node_fs.default.existsSync(worktreePath)) return false;
+  try {
+    (0, import_node_child_process.execFileSync)("git", ["worktree", "remove", "--force", worktreePath], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: 15e3,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// src/registry.ts
+function validateDragonName(name) {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    throw new Error("Dragon name must be non-empty.");
+  }
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$/.test(trimmed)) {
+    throw new Error(
+      `Invalid dragon name "${name}". Use 1-48 chars: letters, digits, ".", "_", "-".`
+    );
+  }
+  return trimmed;
+}
+function resolveScope(cwd) {
+  const resolved = import_node_path2.default.resolve(cwd);
+  const root = getGitRoot(resolved) ?? resolved;
+  const scopeKey = import_node_crypto2.default.createHash("sha256").update(root).digest("hex").slice(0, 12);
+  return { scopeKey, scopeCwd: root };
+}
+function atomicWriteJson(filePath, data) {
+  import_node_fs2.default.mkdirSync(import_node_path2.default.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  import_node_fs2.default.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + "\n", "utf8");
+  import_node_fs2.default.renameSync(tmpPath, filePath);
+}
+function readJsonSafe(filePath) {
+  try {
+    const raw = import_node_fs2.default.readFileSync(filePath, "utf8");
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+function dragonFilePath(stateDir, scopeKey, name) {
+  return import_node_path2.default.join(stateDir, "dragons", scopeKey, `${name}.json`);
+}
+function runDirPath(stateDir, runId) {
+  return import_node_path2.default.join(stateDir, "runs", runId);
+}
+function runFilePath(stateDir, runId) {
+  return import_node_path2.default.join(runDirPath(stateDir, runId), "run.json");
+}
+function loadDragon(stateDir, scopeKey, name) {
+  return readJsonSafe(dragonFilePath(stateDir, scopeKey, name));
+}
+function saveDragon(stateDir, dragon) {
+  atomicWriteJson(
+    dragonFilePath(stateDir, dragon.scopeKey, dragon.name),
+    dragon
+  );
+}
+function deleteDragon(stateDir, scopeKey, name) {
+  const fp = dragonFilePath(stateDir, scopeKey, name);
+  if (!import_node_fs2.default.existsSync(fp)) return false;
+  import_node_fs2.default.unlinkSync(fp);
+  return true;
+}
+function listDragons(stateDir, scopeKey) {
+  const root = import_node_path2.default.join(stateDir, "dragons");
+  if (!import_node_fs2.default.existsSync(root)) return [];
+  const scopes = scopeKey ? [scopeKey] : import_node_fs2.default.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+  const results = [];
+  for (const sc of scopes) {
+    const dir = import_node_path2.default.join(root, sc);
+    if (!import_node_fs2.default.existsSync(dir)) continue;
+    for (const file of import_node_fs2.default.readdirSync(dir)) {
+      if (!file.endsWith(".json")) continue;
+      const rec = readJsonSafe(import_node_path2.default.join(dir, file));
+      if (rec) results.push(rec);
+    }
+  }
+  results.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return results;
+}
+function loadRun(stateDir, runId) {
+  return readJsonSafe(runFilePath(stateDir, runId));
+}
+function saveRun(stateDir, run) {
+  atomicWriteJson(runFilePath(stateDir, run.runId), run);
+}
+function isPidAlive(pid) {
+  if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = err.code;
+    return code === "EPERM";
+  }
+}
+function isTerminalStatus(status) {
+  return status === "completed" || status === "failed" || status === "stopped";
+}
+function reconcileRun(stateDir, run) {
+  if (isTerminalStatus(run.status)) return run;
+  const ageMs = Date.now() - new Date(run.startedAt).getTime();
+  if (run.workerPid && !isPidAlive(run.workerPid)) {
+    const updated = {
+      ...run,
+      status: "failed",
+      endedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      durationMs: Math.max(0, ageMs),
+      error: run.error || `Worker process (pid ${run.workerPid}) exited unexpectedly before finalizing.`
+    };
+    saveRun(stateDir, updated);
+    const dragon = loadDragon(stateDir, run.scopeKey, run.dragonName);
+    if (dragon && dragon.activeRunId === run.runId) {
+      dragon.activeRunId = void 0;
+      dragon.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      saveDragon(stateDir, dragon);
+    }
+    return updated;
+  }
+  return run;
+}
+
 // src/manager.ts
 var import_node_child_process3 = require("node:child_process");
 var import_node_crypto3 = __toESM(require("node:crypto"), 1);
@@ -17045,10 +17224,10 @@ var import_node_fs5 = __toESM(require("node:fs"), 1);
 var import_node_path5 = __toESM(require("node:path"), 1);
 
 // src/config.ts
-var import_node_child_process = require("node:child_process");
-var import_node_fs = __toESM(require("node:fs"), 1);
+var import_node_child_process2 = require("node:child_process");
+var import_node_fs3 = __toESM(require("node:fs"), 1);
 var import_node_os = __toESM(require("node:os"), 1);
-var import_node_path = __toESM(require("node:path"), 1);
+var import_node_path3 = __toESM(require("node:path"), 1);
 var VALID_SANDBOXES = /* @__PURE__ */ new Set([
   "read-only",
   "workspace-write",
@@ -17072,12 +17251,12 @@ function normalizeSandbox(raw) {
 }
 function readProcessInfoLinux(pid) {
   try {
-    const stat = import_node_fs.default.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const stat = import_node_fs3.default.readFileSync(`/proc/${pid}/stat`, "utf8");
     const closeParen = stat.lastIndexOf(")");
     if (closeParen === -1) return null;
     const fields = stat.slice(closeParen + 2).trim().split(/\s+/);
     const ppid = Number(fields[1]);
-    const rawCmd = import_node_fs.default.readFileSync(`/proc/${pid}/cmdline`);
+    const rawCmd = import_node_fs3.default.readFileSync(`/proc/${pid}/cmdline`);
     const cmdline = rawCmd.toString("utf8").replace(/\0+/g, " ").trim();
     return { ppid: Number.isFinite(ppid) ? ppid : 0, cmdline };
   } catch {
@@ -17086,7 +17265,7 @@ function readProcessInfoLinux(pid) {
 }
 function readProcessInfoPs(pid) {
   try {
-    const out = (0, import_node_child_process.execFileSync)("ps", ["-o", "ppid=,args=", "-p", String(pid)], {
+    const out = (0, import_node_child_process2.execFileSync)("ps", ["-o", "ppid=,args=", "-p", String(pid)], {
       encoding: "utf8",
       timeout: 1e3,
       stdio: ["ignore", "pipe", "ignore"]
@@ -17161,10 +17340,10 @@ function loadRuntimeConfig(env = process.env) {
   const home = import_node_os.default.homedir();
   const codexBin = (env.CRD_CODEX_BIN || "codex").trim() || "codex";
   const codexPrefixArgs = parsePrefixArgs(env.CRD_CODEX_ARGS);
-  const stateDir = import_node_path.default.resolve(
-    env.CRD_STATE_DIR || import_node_path.default.join(home, ".local", "state", "cat-on-dragon")
+  const stateDir = import_node_path3.default.resolve(
+    env.CRD_STATE_DIR || import_node_path3.default.join(home, ".local", "state", "cat-on-dragon")
   );
-  const codexHome = import_node_path.default.resolve(env.CODEX_HOME || import_node_path.default.join(home, ".codex"));
+  const codexHome = import_node_path3.default.resolve(env.CODEX_HOME || import_node_path3.default.join(home, ".codex"));
   const hostPermission = detectHostFullAccess(process.pid, env);
   return {
     codexBin,
@@ -17173,183 +17352,6 @@ function loadRuntimeConfig(env = process.env) {
     codexHome,
     hostPermission
   };
-}
-
-// src/git.ts
-var import_node_child_process2 = require("node:child_process");
-var import_node_crypto = __toESM(require("node:crypto"), 1);
-var import_node_fs2 = __toESM(require("node:fs"), 1);
-var import_node_path2 = __toESM(require("node:path"), 1);
-function runGit(cwd, args, timeoutMs = 5e3) {
-  try {
-    return (0, import_node_child_process2.execFileSync)("git", args, {
-      cwd,
-      encoding: "utf8",
-      timeout: timeoutMs,
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-  } catch {
-    return null;
-  }
-}
-function getGitRoot(cwd) {
-  const out = runGit(cwd, ["rev-parse", "--show-toplevel"]);
-  if (!out) return null;
-  const trimmed = out.trim();
-  return trimmed ? import_node_path2.default.resolve(trimmed) : null;
-}
-function createDragonWorktree(cwd, dragonName, stateDir) {
-  const repoRoot = getGitRoot(cwd);
-  if (!repoRoot) {
-    throw new Error(
-      `worktree=true requires a Git repository, but "${cwd}" is not inside a Git repo.`
-    );
-  }
-  const safeName = dragonName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 32);
-  const hash = import_node_crypto.default.createHash("sha256").update(`${repoRoot}:${dragonName}:${Date.now()}`).digest("hex").slice(0, 8);
-  const worktreesDir = import_node_path2.default.join(stateDir, "worktrees");
-  import_node_fs2.default.mkdirSync(worktreesDir, { recursive: true });
-  const worktreePath = import_node_path2.default.join(worktreesDir, `${safeName}-${hash}`);
-  (0, import_node_child_process2.execFileSync)("git", ["worktree", "add", "--detach", worktreePath, "HEAD"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-    timeout: 15e3,
-    stdio: ["ignore", "pipe", "pipe"]
-  });
-  return { repoRoot, worktreePath };
-}
-function removeDragonWorktree(repoRoot, worktreePath) {
-  if (!import_node_fs2.default.existsSync(worktreePath)) return false;
-  try {
-    (0, import_node_child_process2.execFileSync)("git", ["worktree", "remove", "--force", worktreePath], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      timeout: 15e3,
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// src/registry.ts
-var import_node_crypto2 = __toESM(require("node:crypto"), 1);
-var import_node_fs3 = __toESM(require("node:fs"), 1);
-var import_node_path3 = __toESM(require("node:path"), 1);
-function validateDragonName(name) {
-  const trimmed = name.trim();
-  if (!trimmed) {
-    throw new Error("Dragon name must be non-empty.");
-  }
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$/.test(trimmed)) {
-    throw new Error(
-      `Invalid dragon name "${name}". Use 1-48 chars: letters, digits, ".", "_", "-".`
-    );
-  }
-  return trimmed;
-}
-function resolveScope(cwd) {
-  const resolved = import_node_path3.default.resolve(cwd);
-  const root = getGitRoot(resolved) ?? resolved;
-  const scopeKey = import_node_crypto2.default.createHash("sha256").update(root).digest("hex").slice(0, 12);
-  return { scopeKey, scopeCwd: root };
-}
-function atomicWriteJson(filePath, data) {
-  import_node_fs3.default.mkdirSync(import_node_path3.default.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
-  import_node_fs3.default.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + "\n", "utf8");
-  import_node_fs3.default.renameSync(tmpPath, filePath);
-}
-function readJsonSafe(filePath) {
-  try {
-    const raw = import_node_fs3.default.readFileSync(filePath, "utf8");
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-function dragonFilePath(stateDir, scopeKey, name) {
-  return import_node_path3.default.join(stateDir, "dragons", scopeKey, `${name}.json`);
-}
-function runDirPath(stateDir, runId) {
-  return import_node_path3.default.join(stateDir, "runs", runId);
-}
-function runFilePath(stateDir, runId) {
-  return import_node_path3.default.join(runDirPath(stateDir, runId), "run.json");
-}
-function loadDragon(stateDir, scopeKey, name) {
-  return readJsonSafe(dragonFilePath(stateDir, scopeKey, name));
-}
-function saveDragon(stateDir, dragon) {
-  atomicWriteJson(
-    dragonFilePath(stateDir, dragon.scopeKey, dragon.name),
-    dragon
-  );
-}
-function deleteDragon(stateDir, scopeKey, name) {
-  const fp = dragonFilePath(stateDir, scopeKey, name);
-  if (!import_node_fs3.default.existsSync(fp)) return false;
-  import_node_fs3.default.unlinkSync(fp);
-  return true;
-}
-function listDragons(stateDir, scopeKey) {
-  const root = import_node_path3.default.join(stateDir, "dragons");
-  if (!import_node_fs3.default.existsSync(root)) return [];
-  const scopes = scopeKey ? [scopeKey] : import_node_fs3.default.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-  const results = [];
-  for (const sc of scopes) {
-    const dir = import_node_path3.default.join(root, sc);
-    if (!import_node_fs3.default.existsSync(dir)) continue;
-    for (const file of import_node_fs3.default.readdirSync(dir)) {
-      if (!file.endsWith(".json")) continue;
-      const rec = readJsonSafe(import_node_path3.default.join(dir, file));
-      if (rec) results.push(rec);
-    }
-  }
-  results.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return results;
-}
-function loadRun(stateDir, runId) {
-  return readJsonSafe(runFilePath(stateDir, runId));
-}
-function saveRun(stateDir, run) {
-  atomicWriteJson(runFilePath(stateDir, run.runId), run);
-}
-function isPidAlive(pid) {
-  if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    const code = err.code;
-    return code === "EPERM";
-  }
-}
-function isTerminalStatus(status) {
-  return status === "completed" || status === "failed" || status === "stopped";
-}
-function reconcileRun(stateDir, run) {
-  if (isTerminalStatus(run.status)) return run;
-  const ageMs = Date.now() - new Date(run.startedAt).getTime();
-  if (run.workerPid && !isPidAlive(run.workerPid)) {
-    const updated = {
-      ...run,
-      status: "failed",
-      endedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      durationMs: Math.max(0, ageMs),
-      error: run.error || `Worker process (pid ${run.workerPid}) exited unexpectedly before finalizing.`
-    };
-    saveRun(stateDir, updated);
-    const dragon = loadDragon(stateDir, run.scopeKey, run.dragonName);
-    if (dragon && dragon.activeRunId === run.runId) {
-      dragon.activeRunId = void 0;
-      dragon.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-      saveDragon(stateDir, dragon);
-    }
-    return updated;
-  }
-  return run;
 }
 
 // src/rollout.ts
@@ -17453,10 +17455,24 @@ function computeIdleSeconds(run) {
   const ref = run.lastEventAt || run.startedAt;
   return Math.max(0, Math.round((Date.now() - new Date(ref).getTime()) / 1e3));
 }
+function waitForExit(children, delay, signal) {
+  return new Promise((resolve) => {
+    function done() {
+      clearTimeout(timer);
+      for (const child of children) child.off("close", done);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    const timer = setTimeout(done, delay);
+    for (const child of children) child.once("close", done);
+    signal?.addEventListener("abort", done);
+    if (signal?.aborted) done();
+  });
+}
 function formatRunReport(dragon, run, maxOutputChars = 12e3) {
   const elapsed = run.durationMs !== void 0 ? formatDuration(run.durationMs) : formatDuration(Date.now() - new Date(run.startedAt).getTime());
   const lines = [
-    `${dragon.name} | ${run.status.toUpperCase()} | ${elapsed} | context=${formatTokens(run.contextTokens)} | compactions=${run.compactions}`
+    `${dragon.name} | ${run.status.toUpperCase()} | ${elapsed} | ${run.sessionMode} \xB7 ${run.sandbox}${run.networkAccess ? "+network" : ""} | context=${formatTokens(run.contextTokens)} | compactions=${run.compactions}`
   ];
   if (run.status === "failed" || run.error) {
     lines.push(run.error || `Process exited with code ${run.exitCode ?? "unknown"}.`);
@@ -17477,6 +17493,7 @@ function formatRunReport(dragon, run, maxOutputChars = 12e3) {
   return lines.join("\n");
 }
 var DragonManager = class {
+  workers = /* @__PURE__ */ new Map();
   config;
   workerEntryPath;
   env;
@@ -17712,6 +17729,18 @@ var DragonManager = class {
       detached: true,
       stdio: "ignore"
     });
+    workerChild.once("error", (err) => {
+      if (workerChild.pid) return;
+      const failed = loadRun(this.config.stateDir, runId);
+      if (failed && !isTerminalStatus(failed.status)) {
+        failed.status = "failed";
+        failed.endedAt = (/* @__PURE__ */ new Date()).toISOString();
+        failed.error = "Worker did not start: " + err.message;
+        saveRun(this.config.stateDir, failed);
+      }
+    });
+    this.workers.set(runId, workerChild);
+    workerChild.once("close", () => this.workers.delete(runId));
     workerChild.unref();
     run.workerPid = workerChild.pid;
     saveRun(this.config.stateDir, run);
@@ -17730,13 +17759,6 @@ var DragonManager = class {
     if (names.length === 0) {
       throw new Error("names must contain at least one dragon name.");
     }
-    const mode = input.mode === "any" ? "any" : "all";
-    const timeoutSeconds = Math.min(
-      3600,
-      Math.max(1, Math.round(input.timeoutSeconds ?? 900))
-    );
-    const maxOutputChars = input.maxOutputChars ?? 12e3;
-    const deadline = Date.now() + timeoutSeconds * 1e3;
     const targets = [];
     for (const name of names) {
       const { dragon } = this.resolveTargetDragon(name, input.cwd);
@@ -17747,21 +17769,24 @@ var DragonManager = class {
       if (!runId) {
         throw new Error(`Dragon "${name}" has no runs yet.`);
       }
-      targets.push({ name: dragon.name, scopeKey: dragon.scopeKey, runId });
+      targets.push({ name: dragon.name, runId });
     }
+    return this.waitForRuns(targets, input, onProgress);
+  }
+  async waitForRuns(targets, input, onProgress) {
+    const mode = input.mode ?? "all";
+    const timeoutSeconds = Math.min(86400, Math.max(1, Math.round(input.timeoutSeconds ?? 86400)));
+    const maxOutputChars = input.maxOutputChars ?? 12e3;
+    const deadline = Date.now() + timeoutSeconds * 1e3;
     let tick = 0;
     let lastProgressSentAt = 0;
     while (true) {
-      const states = [];
-      for (const t of targets) {
-        const d = loadDragon(this.config.stateDir, t.scopeKey, t.name);
-        const r = loadRun(this.config.stateDir, t.runId);
-        if (!d || !r) {
-          throw new Error(`State disappeared for dragon "${t.name}".`);
-        }
-        const reconciled = reconcileRun(this.config.stateDir, r);
-        states.push({ dragon: d, run: reconciled });
-      }
+      input.signal?.throwIfAborted();
+      const states = targets.map((dragon) => {
+        const r = loadRun(this.config.stateDir, dragon.runId);
+        if (!r) throw new Error("Run record missing for " + dragon.name);
+        return { dragon, run: reconcileRun(this.config.stateDir, r) };
+      });
       const terminalCount = states.filter(
         (s) => isTerminalStatus(s.run.status)
       ).length;
@@ -17811,7 +17836,10 @@ var DragonManager = class {
           runs: states.map((s) => s.run)
         };
       }
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      const pending = states.filter(({ run }) => !isTerminalStatus(run.status));
+      const children = pending.flatMap(({ run }) => this.workers.get(run.runId) ?? []);
+      const interval = children.length === pending.length ? 3e4 : 3e3;
+      await waitForExit(children, Math.min(interval, deadline - now), input.signal);
     }
   }
   dragonStatus(input = {}) {
@@ -17932,62 +17960,71 @@ var DragonManager = class {
 };
 
 // src/server.ts
+var taskFields = {
+  name: {
+    type: "string",
+    description: "Short dragon name (e.g. 'refactor', 'audit', 'sim'). Unique per workspace."
+  },
+  prompt: {
+    type: "string",
+    description: "Task or follow-up instruction for this dragon."
+  },
+  cwd: {
+    type: "string",
+    description: "Working directory path. Defaults to current workspace directory."
+  },
+  fresh: {
+    type: "boolean",
+    description: "Start a brand-new Codex thread under this dragon name (archiving the old threadId in history) instead of resuming."
+  },
+  resumeThreadId: {
+    type: "string",
+    description: "Optional external Codex threadId (UUID) to adopt and resume directly under this dragon name."
+  },
+  networkAccess: {
+    type: "boolean",
+    description: "Set true with explicit sandbox=read-only for online research, paper or API verification via HTTP. Repeat on resume. Local audits stay offline."
+  },
+  sandbox: {
+    type: "string",
+    enum: ["read-only", "workspace-write", "full-access"],
+    description: "Overrides CRD_DEFAULT_SANDBOX and host defaults for this turn only. Use read-only explicitly for audits."
+  },
+  model: {
+    type: "string",
+    description: "Optional Codex model override. Omit to use Codex CLI default."
+  },
+  reasoningEffort: {
+    type: "string",
+    enum: ["minimal", "low", "medium", "high", "xhigh", "ultra"],
+    description: "Optional reasoning effort override for this turn (e.g. 'high' for hard design/audits, 'medium' for routine coding)."
+  },
+  worktree: {
+    type: "boolean",
+    description: "Opt-in isolated Git worktree for a newly created dragon (default false). Never auto-deleted unless dragon_stop(cleanupWorktree=true)."
+  }
+};
 var TOOLS = [
   {
     name: "dragon_run",
-    description: "Start or continue a persistent named Codex session (Dragon) asynchronously. If the named dragon already exists, resumes its threadId by default; pass fresh=true to start a clean thread while preserving previous threadIds in history. Set sandbox=read-only explicitly for each read-only turn, including resumes.",
+    description: "Run Codex in the background and receive results automatically. Use name + prompt for one Dragon, or tasks for parallel Dragons with ONE combined reply. No extra dragon_wait. Names resume by default. Set sandbox=read-only explicitly on every audit turn.",
     inputSchema: {
       type: "object",
       properties: {
-        name: {
-          type: "string",
-          description: "Short dragon name (e.g. 'refactor', 'audit', 'sim'). Unique per workspace."
+        ...taskFields,
+        tasks: {
+          type: "array",
+          minItems: 1,
+          description: "Instead of name + prompt. Use distinct names. Each item takes its own options. A top-level cwd applies to all unless overridden.",
+          items: { type: "object", properties: taskFields, required: ["name", "prompt"] }
         },
-        prompt: {
-          type: "string",
-          description: "Task or follow-up instruction for this dragon."
-        },
-        cwd: {
-          type: "string",
-          description: "Working directory path. Defaults to current workspace directory."
-        },
-        fresh: {
-          type: "boolean",
-          description: "Start a brand-new Codex thread under this dragon name (archiving the old threadId in history) instead of resuming."
-        },
-        resumeThreadId: {
-          type: "string",
-          description: "Optional external Codex threadId (UUID) to adopt and resume directly under this dragon name."
-        },
-        networkAccess: {
-          type: "boolean",
-          description: "Set true with explicit sandbox=read-only for online research, paper or API verification via HTTP. Repeat on resume. Local audits stay offline."
-        },
-        sandbox: {
-          type: "string",
-          enum: ["read-only", "workspace-write", "full-access"],
-          description: "Overrides CRD_DEFAULT_SANDBOX and host defaults for this turn only. Use read-only explicitly for audits."
-        },
-        model: {
-          type: "string",
-          description: "Optional Codex model override. Omit to use Codex CLI default."
-        },
-        reasoningEffort: {
-          type: "string",
-          enum: ["minimal", "low", "medium", "high", "xhigh", "ultra"],
-          description: "Optional reasoning effort override for this turn (e.g. 'high' for hard design/audits, 'medium' for routine coding)."
-        },
-        worktree: {
-          type: "boolean",
-          description: "Opt-in isolated Git worktree for a newly created dragon (default false). Never auto-deleted unless dragon_stop(cleanupWorktree=true)."
-        }
-      },
-      required: ["name", "prompt"]
+        toolSummary: { type: "string", description: "Short task label shown while running." }
+      }
     }
   },
   {
     name: "dragon_wait",
-    description: "Wait for one or more dragons. Returns status, elapsed time, context usage and the reply. A timeout leaves unfinished runs active.",
+    description: "Recover results after a disconnect or timeout. Only use if the original background task is no longer attached. Never resubmit running work.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18008,7 +18045,7 @@ var TOOLS = [
         },
         timeoutSeconds: {
           type: "number",
-          description: "Max seconds to wait (default 900, max 3600)."
+          description: "Max seconds to wait (default and maximum 86400)."
         },
         maxOutputChars: {
           type: "number",
@@ -18027,7 +18064,7 @@ var TOOLS = [
   },
   {
     name: "dragon_status",
-    description: "List dragons or inspect one by name for context, logs and resume details. Set includeHistory to see past thread IDs. Use dragon_wait for waiting.",
+    description: "List dragons or inspect one by name for context, logs and resume details. Set includeHistory to see past thread IDs. Active dragon_run calls already wait.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18081,37 +18118,81 @@ var TOOLS = [
     }
   }
 ];
+function parseTasks(args) {
+  if (args.cwd !== void 0 && typeof args.cwd !== "string") throw new Error("Invalid cwd.");
+  const batch = args.tasks !== void 0;
+  if (batch && Object.keys(taskFields).some((k) => k !== "cwd" && args[k] !== void 0)) {
+    throw new Error("Use either name + prompt or tasks. Put per-Dragon options inside each task.");
+  }
+  const items = batch ? args.tasks : [args];
+  if (!Array.isArray(items) || !items.length) throw new Error("Expected at least one task.");
+  const names = /* @__PURE__ */ new Set();
+  return items.map((item) => {
+    if (!item || typeof item.name !== "string" || typeof item.prompt !== "string" || !item.prompt.trim())
+      throw new Error("Every Dragon needs a name and prompt.");
+    const name = validateDragonName(item.name);
+    if (names.has(name)) throw new Error("Duplicate Dragon name: " + name);
+    names.add(name);
+    for (const [key, field] of Object.entries(taskFields)) {
+      if (item[key] === void 0) continue;
+      if (typeof item[key] !== field.type || "enum" in field && !field.enum.includes(item[key]))
+        throw new Error("Invalid " + key + " for " + name);
+    }
+    if (item.networkAccess !== void 0 && item.sandbox !== "read-only")
+      throw new Error("networkAccess requires explicit sandbox=read-only");
+    return {
+      name,
+      prompt: item.prompt,
+      cwd: item.cwd ?? args.cwd,
+      fresh: item.fresh,
+      resumeThreadId: item.resumeThreadId,
+      networkAccess: item.networkAccess,
+      sandbox: item.sandbox,
+      model: item.model,
+      reasoningEffort: item.reasoningEffort,
+      worktree: item.worktree
+    };
+  });
+}
 async function main() {
   const manager = new DragonManager();
   const server = new Server(
-    { name: "cat-on-dragon", version: "0.1.0" },
+    { name: "cat-on-dragon", version: "0.2.0" },
     { capabilities: { tools: {} } }
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: TOOLS
   }));
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler(CallToolRequestSchema, async (request, { signal }) => {
     const { name, arguments: rawArgs } = request.params;
     const args = rawArgs ?? {};
     const progressToken = request.params._meta?.progressToken;
+    const progress = progressToken === void 0 ? void 0 : (message, tick) => {
+      void server.notification({
+        method: "notifications/progress",
+        params: { progressToken, progress: tick, message }
+      }).catch(() => {
+      });
+    };
     try {
       if (name === "dragon_run") {
-        if (args.networkAccess !== void 0 && typeof args.networkAccess !== "boolean") {
-          throw new Error("networkAccess must be a boolean");
+        const tasks = parseTasks(args);
+        const notes = /* @__PURE__ */ new Set();
+        const errors = [];
+        const targets = [];
+        for (const task of tasks) {
+          try {
+            const { run, text: text2 } = manager.dragonRun(task);
+            targets.push({ name: run.dragonName, runId: run.runId });
+            for (const note of text2.split("\n").slice(1)) notes.add(note);
+          } catch (error2) {
+            errors.push(task.name + " | NOT STARTED | " + (error2 instanceof Error ? error2.message : error2));
+          }
         }
-        const result = manager.dragonRun({
-          networkAccess: args.networkAccess,
-          name: String(args.name ?? ""),
-          prompt: String(args.prompt ?? ""),
-          cwd: typeof args.cwd === "string" ? args.cwd : void 0,
-          fresh: typeof args.fresh === "boolean" ? args.fresh : void 0,
-          resumeThreadId: typeof args.resumeThreadId === "string" ? args.resumeThreadId : void 0,
-          sandbox: typeof args.sandbox === "string" ? args.sandbox : void 0,
-          model: typeof args.model === "string" ? args.model : void 0,
-          reasoningEffort: typeof args.reasoningEffort === "string" ? args.reasoningEffort : void 0,
-          worktree: typeof args.worktree === "boolean" ? args.worktree : void 0
-        });
-        return { content: [{ type: "text", text: result.text }] };
+        if (!targets.length) throw new Error(errors.join("\n"));
+        const result = await manager.waitForRuns(targets, { signal }, progress);
+        const text = [...errors, ...notes, result.text].join("\n");
+        return { content: [{ type: "text", text }] };
       }
       if (name === "dragon_wait") {
         const names = Array.isArray(args.names) ? args.names.map((x) => String(x)) : [];
@@ -18122,19 +18203,9 @@ async function main() {
             mode: args.mode === "any" ? "any" : "all",
             timeoutSeconds: typeof args.timeoutSeconds === "number" ? args.timeoutSeconds : void 0,
             maxOutputChars: typeof args.maxOutputChars === "number" ? args.maxOutputChars : void 0,
-            toolSummary: typeof args.toolSummary === "string" ? args.toolSummary : void 0
+            signal
           },
-          progressToken !== void 0 ? (message, progress, total) => {
-            void server.notification({
-              method: "notifications/progress",
-              params: {
-                progressToken,
-                progress,
-                ...total !== void 0 ? { total } : {},
-                message
-              }
-            });
-          } : void 0
+          progress
         );
         return { content: [{ type: "text", text: result.text }] };
       }
@@ -18170,6 +18241,9 @@ async function main() {
     }
   });
   const transport = new StdioServerTransport();
+  process.stdin.once("end", () => {
+    void server.close();
+  });
   await server.connect(transport);
 }
 main().catch((err) => {

@@ -1,6 +1,6 @@
 {
   "name": "cat-on-dragon",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Cat-on-Dragon harness: let Antigravity (the Cat) ride persistent Codex sessions (the Dragons) with four minimal MCP verbs.",
   "license": "MIT",
   "type": "module",

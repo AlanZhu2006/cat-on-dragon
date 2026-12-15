@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -52,6 +52,7 @@ export interface DragonWaitInput {
   timeoutSeconds?: number;
   maxOutputChars?: number;
   toolSummary?: string;
+  signal?: AbortSignal;
 }
 
 export interface DragonStatusInput {
@@ -92,8 +93,27 @@ function computeIdleSeconds(run: RunRecord): number {
   return Math.max(0, Math.round((Date.now() - new Date(ref).getTime()) / 1000));
 }
 
+type Target = { name: string; runId: string };
+
+// New workers wake the request on exit. Only a reconnected server needs
+// a shorter local fallback because it no longer owns the child process.
+function waitForExit(children: ChildProcess[], delay: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    function done() {
+      clearTimeout(timer);
+      for (const child of children) child.off("close", done);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    const timer = setTimeout(done, delay);
+    for (const child of children) child.once("close", done);
+    signal?.addEventListener("abort", done);
+    if (signal?.aborted) done();
+  });
+}
+
 export function formatRunReport(
-  dragon: DragonRecord,
+  dragon: Pick<DragonRecord, "name">,
   run: RunRecord,
   maxOutputChars = 12000
 ): string {
@@ -103,7 +123,7 @@ export function formatRunReport(
       : formatDuration(Date.now() - new Date(run.startedAt).getTime());
 
   const lines = [
-    `${dragon.name} | ${run.status.toUpperCase()} | ${elapsed} | context=${formatTokens(run.contextTokens)} | compactions=${run.compactions}`,
+    `${dragon.name} | ${run.status.toUpperCase()} | ${elapsed} | ${run.sessionMode} · ${run.sandbox}${run.networkAccess ? "+network" : ""} | context=${formatTokens(run.contextTokens)} | compactions=${run.compactions}`,
   ];
 
   if (run.status === "failed" || run.error) {
@@ -126,6 +146,7 @@ export function formatRunReport(
 }
 
 export class DragonManager {
+  private readonly workers = new Map<string, ChildProcess>();
   readonly config: RuntimeConfig;
   readonly workerEntryPath: string;
   readonly env: NodeJS.ProcessEnv;
@@ -398,6 +419,18 @@ export class DragonManager {
       detached: true,
       stdio: "ignore",
     });
+    workerChild.once("error", (err) => {
+      if (workerChild.pid) return;
+      const failed = loadRun(this.config.stateDir, runId);
+      if (failed && !isTerminalStatus(failed.status)) {
+        failed.status = "failed";
+        failed.endedAt = new Date().toISOString();
+        failed.error = "Worker did not start: " + err.message;
+        saveRun(this.config.stateDir, failed);
+      }
+    });
+    this.workers.set(runId, workerChild);
+    workerChild.once("close", () => this.workers.delete(runId));
     workerChild.unref();
 
     run.workerPid = workerChild.pid;
@@ -426,21 +459,7 @@ export class DragonManager {
       throw new Error("names must contain at least one dragon name.");
     }
 
-    const mode = input.mode === "any" ? "any" : "all";
-    const timeoutSeconds = Math.min(
-      3600,
-      Math.max(1, Math.round(input.timeoutSeconds ?? 900))
-    );
-    const maxOutputChars = input.maxOutputChars ?? 12000;
-    const deadline = Date.now() + timeoutSeconds * 1000;
-
-    // Resolve initial dragon -> runId bindings
-    const targets: Array<{
-      name: string;
-      scopeKey: string;
-      runId: string;
-    }> = [];
-
+    const targets: Target[] = [];
     for (const name of names) {
       const { dragon } = this.resolveTargetDragon(name, input.cwd);
       if (!dragon) {
@@ -450,23 +469,30 @@ export class DragonManager {
       if (!runId) {
         throw new Error(`Dragon "${name}" has no runs yet.`);
       }
-      targets.push({ name: dragon.name, scopeKey: dragon.scopeKey, runId });
+      targets.push({ name: dragon.name, runId });
     }
 
+    return this.waitForRuns(targets, input, onProgress);
+  }
+
+  async waitForRuns(
+    targets: Target[],
+    input: Omit<DragonWaitInput, "names">,
+    onProgress?: ProgressCallback
+  ): Promise<{ text: string; timedOut: boolean; runs: RunRecord[] }> {
+    const mode = input.mode ?? "all";
+    const timeoutSeconds = Math.min(86400, Math.max(1, Math.round(input.timeoutSeconds ?? 86400)));
+    const maxOutputChars = input.maxOutputChars ?? 12000;
+    const deadline = Date.now() + timeoutSeconds * 1000;
     let tick = 0;
     let lastProgressSentAt = 0;
-
     while (true) {
-      const states: Array<{ dragon: DragonRecord; run: RunRecord }> = [];
-      for (const t of targets) {
-        const d = loadDragon(this.config.stateDir, t.scopeKey, t.name);
-        const r = loadRun(this.config.stateDir, t.runId);
-        if (!d || !r) {
-          throw new Error(`State disappeared for dragon "${t.name}".`);
-        }
-        const reconciled = reconcileRun(this.config.stateDir, r);
-        states.push({ dragon: d, run: reconciled });
-      }
+      input.signal?.throwIfAborted();
+      const states = targets.map((dragon) => {
+        const r = loadRun(this.config.stateDir, dragon.runId);
+        if (!r) throw new Error("Run record missing for " + dragon.name);
+        return { dragon, run: reconcileRun(this.config.stateDir, r) };
+      });
 
       const terminalCount = states.filter((s) =>
         isTerminalStatus(s.run.status)
@@ -527,7 +553,10 @@ export class DragonManager {
         };
       }
 
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      const pending = states.filter(({ run }) => !isTerminalStatus(run.status));
+      const children = pending.flatMap(({ run }) => this.workers.get(run.runId) ?? []);
+      const interval = children.length === pending.length ? 30_000 : 3_000;
+      await waitForExit(children, Math.min(interval, deadline - now), input.signal);
     }
   }
 

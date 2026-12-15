@@ -46,32 +46,21 @@ cp "${REPO_DIR}/skills/cat-on-dragon/SKILL.md" "${TARGET_DIR}/skills/cat-on-drag
 cp "${REPO_DIR}/dist/server.cjs" "${TARGET_DIR}/dist/server.cjs"
 cp "${REPO_DIR}/dist/worker.cjs" "${TARGET_DIR}/dist/worker.cjs"
 
-"${NODE_BIN}" - "${TARGET_DIR}" "${NODE_BIN}" "${CODEX_BIN}" <<'JS'
+"${NODE_BIN}" - "${TARGET_DIR}" "${NODE_BIN}" "${CODEX_BIN}" "$REPO_DIR" <<'JS'
 const fs = require("node:fs");
 const path = require("node:path");
-const [targetDir, nodeBin, codexBin] = process.argv.slice(2);
+const [targetDir, nodeBin, codexBin, repoDir] = process.argv.slice(2);
 const serverCjs = path.resolve(targetDir, "dist/server.cjs");
-const cfg = {
-  mcpServers: {
-    dragon: {
-      command: nodeBin,
-      args: [serverCjs],
-      ...(codexBin ? { env: { CRD_CODEX_BIN: codexBin } } : {}),
-      timeoutSeconds: 3660,
-      tools: {
-        dragon_run: { eager: true },
-        dragon_wait: { background: "always", eager: true },
-        dragon_status: { eager: true },
-        dragon_stop: { eager: true },
-      },
-    },
-  },
-};
-fs.writeFileSync(
-  path.join(targetDir, "mcp_config.json"),
-  JSON.stringify(cfg, null, 2) + "\n",
-  "utf8"
-);
+const cfg = JSON.parse(fs.readFileSync(path.join(repoDir, "mcp_config.json"), "utf8"));
+const dragon = cfg.mcpServers.dragon;
+dragon.command = nodeBin;
+dragon.args = [serverCjs];
+const dest = path.join(targetDir, "mcp_config.json");
+const prior = fs.existsSync(dest) ? JSON.parse(fs.readFileSync(dest, "utf8")).mcpServers?.dragon : null;
+if (prior?.env) dragon.env = prior.env;
+if (codexBin) dragon.env = { ...dragon.env, CRD_CODEX_BIN: codexBin };
+fs.writeFileSync(dest, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+
 JS
 
 echo "Installed cat-on-dragon into ${TARGET_DIR}"
