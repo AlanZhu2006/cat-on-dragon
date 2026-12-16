@@ -17979,7 +17979,7 @@ var taskFields = {
   engine: {
     type: "string",
     enum: ["codex", "opencode"],
-    description: "Default codex. Only for explicit user requests for DeepSeek, set opencode on each turn. Uses OpenCode Build permissions and pinned DeepSeek. Omit sandbox, networkAccess, model and reasoningEffort."
+    description: "Default codex (\u732B\u9A91\u9F99). Only for explicit user requests for DeepSeek (\u732B\u9A91\u9CB8), set opencode on each turn. Uses OpenCode Build permissions and pinned DeepSeek. Omit sandbox, networkAccess, model and reasoningEffort."
   },
   name: {
     type: "string",

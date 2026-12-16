@@ -6,14 +6,14 @@ description: >-
   dragon_status, and dragon_stop. Use for hard engineering or research tasks,
   independent verification/audits, parallel worktree trials, or multi-stage
   long-running loops driven by Antigravity's native schedule. Also handles
-  explicit requests to delegate to DeepSeek via OpenCode (猫骑 DeepSeek).
+  explicit requests to delegate to DeepSeek via OpenCode (猫骑鲸).
 ---
 
 # Cat on Dragon
 
-## DeepSeek via OpenCode (explicit user request only)
+## 猫骑鲸 · DeepSeek via OpenCode (explicit user request only)
 
-Use `dragon_run(name, prompt, engine: "opencode")` only when the user asks to use DeepSeek for this task. Repeat the engine on each follow-up or batch item. Reuse the name for continuity. The worker selects OpenCode Build with `opencode-go/deepseek-v4.1-flash`. Omit Codex-specific options. Never retry with another model on failure. Keep private media, credentials and vault contents out of this route. Use the same wait/status/stop tools for both engines.
+Use `dragon_run(name, prompt, engine: "opencode")` only when the user invokes “猫骑鲸” or explicitly asks to use DeepSeek for this task. Repeat the engine on each follow-up or batch item. Reuse the name for continuity. The worker selects OpenCode Build with `opencode-go/deepseek-v4.1-flash`. Omit Codex-specific options. Never retry with another model on failure. Keep private media, credentials and vault contents out of this route. Use the same wait/status/stop tools for both engines.
 
 Default to Codex for other tasks. Use a different name or an intentional `fresh: true` when switching engines. Adopt only a matching session ID (OpenCode IDs begin with `ses_`).
 

@@ -12,7 +12,7 @@ const taskFields = {
   engine: {
     type: "string",
     enum: ["codex", "opencode"],
-    description: "Default codex. Only for explicit user requests for DeepSeek, set opencode on each turn. Uses OpenCode Build permissions and pinned DeepSeek. Omit sandbox, networkAccess, model and reasoningEffort.",
+    description: "Default codex (猫骑龙). Only for explicit user requests for DeepSeek (猫骑鲸), set opencode on each turn. Uses OpenCode Build permissions and pinned DeepSeek. Omit sandbox, networkAccess, model and reasoningEffort.",
   },
   name: {
     type: "string",

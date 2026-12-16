@@ -44,7 +44,7 @@ The plugin bundles [collaboration principles](rules/AGENTS.md) and a [tool guide
 
 ## Choosing an engine
 
-Codex remains the default. When the user explicitly requests DeepSeek, pass `{"name":"review","engine":"opencode","prompt":"Explain the current changes"}` to `dragon_run`. Repeat the engine and name to resume, including inside batch items. Changing engines requires a new name or `fresh: true`. All four tools work with either engine.
+“猫骑龙” uses Codex by default. When the user invokes “猫骑鲸” or explicitly requests DeepSeek, pass `{"name":"review","engine":"opencode","prompt":"Explain the current changes"}` to `dragon_run`. Repeat the engine and name to resume, including inside batch items. Changing engines requires a new name or `fresh: true`. All four tools work with either engine.
 
 Install and authenticate OpenCode separately. The worker pins Build to `opencode-go/deepseek-v4.1-flash` without automatic model fallback or permission approvals. OpenCode uses its own permissions. Codex sandbox, network and reasoning options are rejected. Keep secrets and private media out of prompts. The local registry stores task prompts, events and replies.
 
