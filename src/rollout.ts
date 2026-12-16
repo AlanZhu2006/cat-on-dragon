@@ -262,3 +262,24 @@ export function inspectNativeRollout(
     compactions,
   };
 }
+
+// OpenCode run --format json emits text deltas (including whitespace).
+export function parseOpenCodeLine(line: string): ParsedEventDelta | undefined {
+  let event;
+  try { event = JSON.parse(line); } catch { return; }
+  if (!event || typeof event.type !== "string") return;
+  const { type, sessionID, part, error } = event;
+  const result: ParsedEventDelta = { lastEvent: type };
+  if (typeof sessionID === "string" && /^ses_[\w-]+$/.test(sessionID)) result.threadId = sessionID;
+  if (type === "text" && typeof part?.text === "string") result.agentMessage = part.text;
+  if (type === "step_start") result.stepDelta = 1;
+  if (type === "step_finish" && part?.tokens) {
+    result.contextTokens = part.tokens.input;
+    result.cachedInputTokens = part.tokens.cache?.read;
+    result.outputTokens = part.tokens.output;
+  }
+  if (type === "error") {
+    result.error = String(error?.data?.message || error?.message || error || "OpenCode failed");
+  }
+  return result;
+}

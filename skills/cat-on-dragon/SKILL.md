@@ -1,14 +1,21 @@
 ---
 name: cat-on-dragon
 description: >-
-  Orchestrate persistent named Codex CLI sessions (Dragons) from Antigravity
+  Orchestrate persistent named Codex or OpenCode sessions (Dragons) from Antigravity
   (the Cat) using four minimal MCP verbs: dragon_run, dragon_wait,
   dragon_status, and dragon_stop. Use for hard engineering or research tasks,
   independent verification/audits, parallel worktree trials, or multi-stage
-  long-running loops driven by Antigravity's native schedule.
+  long-running loops driven by Antigravity's native schedule. Also handles
+  explicit requests to delegate to DeepSeek via OpenCode (猫骑 DeepSeek).
 ---
 
 # Cat on Dragon
+
+## DeepSeek via OpenCode (explicit user request only)
+
+Use `dragon_run(name, prompt, engine: "opencode")` only when the user asks to use DeepSeek for this task. Repeat the engine on each follow-up or batch item. Reuse the name for continuity. The worker selects OpenCode Build with `opencode-go/deepseek-v4.1-flash`. Omit Codex-specific options. Never retry with another model on failure. Keep private media, credentials and vault contents out of this route. Use the same wait/status/stop tools for both engines.
+
+Default to Codex for other tasks. Use a different name or an intentional `fresh: true` when switching engines. Adopt only a matching session ID (OpenCode IDs begin with `ses_`).
 
 ## Start or continue
 
@@ -16,9 +23,9 @@ description: >-
 
 For independent work, use one call with `tasks: [{name, prompt, ...}, ...]` for one combined notification. Each task needs a unique name and its own options. You can share a top-level `cwd`. Use separate calls only for independent notifications.
 
-- Set `sandbox: "read-only"` explicitly on every read-only turn, including resumes. Each call resolves permissions independently, in order from explicit setting to `CRD_DEFAULT_SANDBOX` to the host default. Check the reported permission.
-- For literature reviews, current documentation or other external verification, also set `networkAccess: true` each turn. Check for `read-only+network`, use public HTTP APIs via curl even without a search tool, and request source links. Keep private material local. If blocked, report incomplete verification and resume the same Dragon with the correct permissions; never grant write access to fix networking.
-- Omit `reasoningEffort` for the configured default. Override with `medium`, `high` or `xhigh` as needed.
+- Codex only: Set `sandbox: "read-only"` explicitly on every read-only turn, including resumes. Each call resolves permissions independently, in order from explicit setting to `CRD_DEFAULT_SANDBOX` to the host default. Check the reported permission.
+- Codex only: For literature reviews, current documentation or other external verification, also set `networkAccess: true` each turn. Check for `read-only+network`, use public HTTP APIs via curl even without a search tool, and request source links. Keep private material local. If blocked, report incomplete verification and resume the same Dragon with the correct permissions; never grant write access to fix networking.
+- Codex only: Omit `reasoningEffort` for the configured default. Override with `medium`, `high` or `xhigh` as needed.
 - Use `worktree: true` on a new Dragon for an isolated Git checkout.
 
 ## Wait and recover

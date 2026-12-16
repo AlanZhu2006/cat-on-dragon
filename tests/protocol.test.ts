@@ -116,6 +116,33 @@ async function fixture(t: test.TestContext) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "crd-auto-"));
   const fake = path.join(tmp, "fake.mjs");
   const log = path.join(tmp, "calls");
+  const fakeOpenCode = path.join(tmp, "fake-opencode.mjs");
+  fs.writeFileSync(fakeOpenCode, `#!/usr/bin/env node
+import fs from "node:fs";
+import assert from "node:assert/strict";
+const args = process.argv.slice(2);
+const prompt = fs.readFileSync(0, "utf8");
+assert.equal(args[0], "run");
+assert.equal(args[args.indexOf("-m") + 1], "opencode-go/deepseek-v4.1-flash");
+assert.equal(args[args.indexOf("--agent") + 1], "build");
+assert.equal(args[args.indexOf("--format") + 1], "json");
+assert.ok(!args.includes(prompt));
+const sessionID = "ses_12345678901234567890123456";
+if (prompt === "resume") assert.equal(args[args.indexOf("--session") + 1], sessionID);
+else assert.ok(!args.includes("--session"));
+process.on("SIGTERM", () => {
+  fs.writeFileSync(process.env.TEST_LOG + ".stopped", "ok");
+  process.exit(0);
+});
+fs.appendFileSync(process.env.TEST_LOG, JSON.stringify(prompt) + "\\n");
+console.log(JSON.stringify({ type: "step_start", sessionID }));
+if (prompt === "provider-error") {
+  console.log(JSON.stringify({ type: "error", sessionID, error: { data: { message: "provider unavailable" } } }));
+  process.exitCode = 0;
+} else if (prompt === "hold") await new Promise(r => setTimeout(r, 5000));
+for (const text of ["reply-", prompt]) console.log(JSON.stringify({ type: "text", sessionID, part: { type: "text", text } }));
+console.log(JSON.stringify({ type: "step_finish", sessionID, part: { reason: "stop" } }));
+`, { mode: 0o755 });
   fs.writeFileSync(fake, `#!/usr/bin/env node
 import fs from "node:fs";
 const prompt = fs.readFileSync(0, "utf8");
@@ -135,7 +162,7 @@ console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",tex
     clients.add(client);
     await client.connect(new StdioClientTransport({
       command: process.execPath, args: [SERVER_CJS],
-      env: { ...process.env, TEST_LOG: log, CRD_CODEX_BIN: fake, CRD_STATE_DIR: path.join(tmp,"state") },
+      env: { ...process.env, TEST_LOG: log, CRD_CODEX_BIN: fake, CRD_OPENCODE_BIN: fakeOpenCode, CRD_STATE_DIR: path.join(tmp,"state") },
     }));
     return {
       close: () => client.close(),
@@ -145,7 +172,7 @@ console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",tex
       },
     };
   }
-  return { connect, calls: () => fs.readFileSync(log,"utf8").trim().split("\n").sort() };
+  return { connect, log, calls: () => fs.readFileSync(log,"utf8").trim().split("\n").sort() };
 }
 
 test("one batch returns all outcomes, even if a sibling fails or cannot start", async t => {
@@ -208,4 +235,50 @@ test("a short recovery timeout leaves the original request and worker intact", a
   assert.match(snapshot, /STILL RUNNING/);
   assert.match(await pending, /result-long/);
   assert.deepEqual(calls(), ["long"]);
+});
+
+test("OpenCode uses pinned DeepSeek and resumes only within the same engine", async t => {
+  const { connect, calls } = await fixture(t);
+  const { call } = await connect();
+  const task = { name: "deep", engine: "opencode" };
+  const prompt = "first\n你好";
+  const first = await call("dragon_run", { ...task, prompt });
+  assert.match(first, /deep \| COMPLETED/);
+  assert.ok(first.includes("reply-" + prompt));
+  assert.match(await call("dragon_status", { name: task.name }), /ses_12345678901234567890123456/);
+  assert.match(await call("dragon_run", { ...task, prompt: "resume" }), /reply-resume/);
+  assert.match(await call("dragon_wait", { names: [task.name] }), /reply-resume/);
+  assert.match(await call("dragon_run", { name: task.name, prompt: "implicit" }), /fresh/i);
+  assert.match(await call("dragon_run", { name: task.name, prompt: "codex", fresh: true }), /result-codex/);
+  assert.deepEqual(calls(), [JSON.stringify(prompt), JSON.stringify("resume"), "codex"]);
+});
+
+test("OpenCode stops a running process and reports the stopped outcome", async t => {
+  const { connect, log } = await fixture(t);
+  const { call } = await connect();
+  const pending = call("dragon_run", { name: "busy", engine: "opencode", prompt: "hold" });
+  async function waitFor(file: string) {
+    const deadline = Date.now() + 3000;
+    while (!fs.existsSync(file) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.ok(fs.existsSync(file), `missing worker signal: ${file}`);
+  }
+  await waitFor(log);
+  await call("dragon_stop", { name: "busy" });
+  assert.match(await pending, /busy \| STOPPED/);
+  await waitFor(log + ".stopped");
+});
+
+test("OpenCode rejects unsupported options and never retries provider errors", async t => {
+  const { connect, calls } = await fixture(t);
+  const { call } = await connect();
+  const task = { name: "pinned", engine: "opencode", prompt: "provider-error" };
+  for (const option of [{ model: "opencode-go/glm-5.4" }, { sandbox: "read-only" }]) {
+    assert.match(await call("dragon_run", { ...task, ...option }), /pinned DeepSeek/);
+  }
+  const reply = await call("dragon_run", task);
+  assert.match(reply, /FAILED/);
+  assert.match(reply, /provider unavailable/);
+  assert.deepEqual(calls(), [JSON.stringify(task.prompt)]);
 });

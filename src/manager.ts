@@ -25,13 +25,17 @@ import {
 import { inspectNativeRollout } from "./rollout.ts";
 import type {
   DragonRecord,
+  Engine,
   ReasoningEffort,
   RunRecord,
   SandboxMode,
   WorkerSpec,
 } from "./types.ts";
 
+export const DEEPSEEK_MODEL = "opencode-go/deepseek-v4.1-flash";
+
 export interface DragonRunInput {
+  engine?: Engine;
   name: string;
   prompt: string;
   cwd?: string;
@@ -123,7 +127,7 @@ export function formatRunReport(
       : formatDuration(Date.now() - new Date(run.startedAt).getTime());
 
   const lines = [
-    `${dragon.name} | ${run.status.toUpperCase()} | ${elapsed} | ${run.sessionMode} · ${run.sandbox}${run.networkAccess ? "+network" : ""} | context=${formatTokens(run.contextTokens)} | compactions=${run.compactions}`,
+    `${dragon.name} | ${run.status.toUpperCase()} | ${elapsed} | ${run.sessionMode} · ${run.engine ?? "codex"} ${run.model ?? "default"} · ${run.sandbox}${run.networkAccess ? "+network" : ""} | context=${formatTokens(run.contextTokens)} | compactions=${run.compactions}`,
   ];
 
   if (run.status === "failed" || run.error) {
@@ -163,7 +167,7 @@ export class DragonManager {
   }
 
   private enrichLiveMetrics(run: RunRecord): RunRecord {
-    if (isTerminalStatus(run.status) || !run.threadId) {
+    if (run.engine === "opencode" || isTerminalStatus(run.status) || !run.threadId) {
       return run;
     }
     const live = inspectNativeRollout(run.threadId, this.config.codexHome);
@@ -240,14 +244,27 @@ export class DragonManager {
       }
     }
 
+    const engine = input.engine ?? "codex";
+    if (engine !== "opencode" && engine !== "codex") throw new Error("Invalid engine");
+    if (dragon && (dragon.engine ?? "codex") !== engine && !input.fresh) {
+      throw new Error("Different engine for this Dragon. Use another name or fresh: true.");
+    }
+    if (input.fresh && input.resumeThreadId) throw new Error("Cannot combine fresh and resumeThreadId");
+    const isOpenCode = engine === "opencode";
+    if (isOpenCode && (input.sandbox !== undefined || input.networkAccess !== undefined ||
+        input.reasoningEffort || input.extraArgs || (input.model && input.model !== DEEPSEEK_MODEL))) {
+      throw new Error("OpenCode uses native permissions and pinned DeepSeek. Omit Codex options.");
+    }
+    if (input.resumeThreadId && isOpenCode !== /^ses_[a-zA-Z0-9_-]+$/.test(input.resumeThreadId.trim())) {
+      throw new Error("Session ID does not match engine");
+    }
+    const model = isOpenCode ? DEEPSEEK_MODEL : input.model;
     if (input.networkAccess !== undefined && input.sandbox !== "read-only") {
       throw new Error("networkAccess requires explicit sandbox=read-only");
     }
-    const { sandbox, source: sandboxSource } = resolveSandbox(
-      input.sandbox,
-      this.env,
-      this.config.hostPermission
-    );
+    const { sandbox, source: sandboxSource } = isOpenCode
+      ? { sandbox: "opencode", source: "native" } as const
+      : resolveSandbox(input.sandbox, this.env, this.config.hostPermission);
 
     let sessionMode: RunRecord["sessionMode"] = "new";
     let resumeThreadId: string | undefined = input.resumeThreadId?.trim() || undefined;
@@ -274,7 +291,6 @@ export class DragonManager {
         threadId: resumeThreadId,
         history: [],
         lastSandbox: sandbox,
-        lastModel: input.model,
         lastReasoningEffort: input.reasoningEffort,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -283,6 +299,7 @@ export class DragonManager {
     } else if (resumeThreadId) {
       if (dragon.threadId && dragon.threadId !== resumeThreadId) {
         dragon.history.push({
+          engine: dragon.engine ?? "codex",
           threadId: dragon.threadId,
           archivedAt: nowIso,
           reason: "fresh",
@@ -297,7 +314,6 @@ export class DragonManager {
         dragon.cwd = baseCwd;
       }
       dragon.lastSandbox = sandbox;
-      if (input.model !== undefined) dragon.lastModel = input.model;
       if (input.reasoningEffort !== undefined) {
         dragon.lastReasoningEffort = input.reasoningEffort;
       }
@@ -306,6 +322,7 @@ export class DragonManager {
     } else if (input.fresh) {
       if (dragon.threadId) {
         dragon.history.push({
+          engine: dragon.engine ?? "codex",
           threadId: dragon.threadId,
           archivedAt: nowIso,
           reason: "fresh",
@@ -320,7 +337,6 @@ export class DragonManager {
         dragon.cwd = baseCwd;
       }
       dragon.lastSandbox = sandbox;
-      if (input.model !== undefined) dragon.lastModel = input.model;
       if (input.reasoningEffort !== undefined) {
         dragon.lastReasoningEffort = input.reasoningEffort;
       }
@@ -335,12 +351,15 @@ export class DragonManager {
         sessionMode = "new";
       }
       dragon.lastSandbox = sandbox;
-      if (input.model !== undefined) dragon.lastModel = input.model;
       if (input.reasoningEffort !== undefined) {
         dragon.lastReasoningEffort = input.reasoningEffort;
       }
       dragon.updatedAt = nowIso;
     }
+
+    dragon.engine = engine;
+    if (model !== undefined || input.fresh) dragon.lastModel = model;
+    if (isOpenCode) dragon.lastReasoningEffort = undefined;
 
     // Non-blocking informational note if another dragon is active in the exact same cwd
     const peerNotes: string[] = [];
@@ -355,7 +374,7 @@ export class DragonManager {
 
     const runId = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString("hex")}`;
     const rDir = runDirPath(this.config.stateDir, runId);
-    fs.mkdirSync(rDir, { recursive: true });
+    fs.mkdirSync(rDir, { recursive: true, mode: 0o700 });
 
     const eventsPath = path.join(rDir, "events.jsonl");
     const outputPath = path.join(rDir, "last-message.txt");
@@ -372,7 +391,8 @@ export class DragonManager {
       sandbox,
       networkAccess: input.networkAccess,
       sandboxSource,
-      model: input.model,
+      engine,
+      model,
       reasoningEffort: input.reasoningEffort,
       status: "starting",
       threadId: resumeThreadId,
@@ -404,7 +424,8 @@ export class DragonManager {
       resumeThreadId,
       sandbox,
       networkAccess: input.networkAccess,
-      model: input.model,
+      engine,
+      model,
       reasoningEffort: input.reasoningEffort,
       extraArgs: input.extraArgs,
       eventsPath,
@@ -575,10 +596,11 @@ export class DragonManager {
       const lines: string[] = [
         `## 🐉 ${dragon.name}`,
         `- **Workspace**: \`${dragon.cwd}\`${dragon.worktreePath ? " (worktree)" : ""}`,
-        `- **Active thread**: ${dragon.threadId ? `\`${dragon.threadId}\` (\`codex resume ${dragon.threadId}\`)` : "(none yet)"}`,
+        `- **Engine**: ${dragon.engine ?? "codex"} (${dragon.lastModel ?? "default"})`,
+        `- **Active thread**: ${dragon.threadId ? `\`${dragon.threadId}\` (\`${dragon.engine === "opencode" ? "opencode run --agent build -m " + DEEPSEEK_MODEL + " --session" : "codex resume"} ${dragon.threadId}\`)` : "(none yet)"}`,
       ];
       if (input.includeHistory && dragon.history.length) {
-        const history = dragon.history.map((h) => `${h.threadId} (${h.reason})`);
+        const history = dragon.history.map((h) => `${h.engine ?? "codex"} ${h.threadId} (${h.reason})`);
         lines.push(`- **History threads**: ${history.join(", ")}`);
       }
 
@@ -658,7 +680,7 @@ export class DragonManager {
       if (run) {
         const rec = reconcileRun(this.config.stateDir, run);
         if (!isTerminalStatus(rec.status)) {
-          if (rec.codexPid && isPidAlive(rec.codexPid)) {
+          if (rec.engine !== "opencode" && rec.codexPid && isPidAlive(rec.codexPid)) {
             try {
               process.kill(rec.codexPid, "SIGTERM");
               actions.push(`sent SIGTERM to codex (pid ${rec.codexPid})`);

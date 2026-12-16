@@ -34,6 +34,8 @@ __export(worker_exports, {
 });
 module.exports = __toCommonJS(worker_exports);
 var import_node_child_process = require("node:child_process");
+var import_node_os = __toESM(require("node:os"), 1);
+var import_node_path3 = __toESM(require("node:path"), 1);
 var import_node_fs3 = __toESM(require("node:fs"), 1);
 var import_node_readline = __toESM(require("node:readline"), 1);
 
@@ -262,6 +264,29 @@ function inspectNativeRollout(threadId, codexHome) {
     compactions
   };
 }
+function parseOpenCodeLine(line) {
+  let event;
+  try {
+    event = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!event || typeof event.type !== "string") return;
+  const { type, sessionID, part, error } = event;
+  const result = { lastEvent: type };
+  if (typeof sessionID === "string" && /^ses_[\w-]+$/.test(sessionID)) result.threadId = sessionID;
+  if (type === "text" && typeof part?.text === "string") result.agentMessage = part.text;
+  if (type === "step_start") result.stepDelta = 1;
+  if (type === "step_finish" && part?.tokens) {
+    result.contextTokens = part.tokens.input;
+    result.cachedInputTokens = part.tokens.cache?.read;
+    result.outputTokens = part.tokens.output;
+  }
+  if (type === "error") {
+    result.error = String(error?.data?.message || error?.message || error || "OpenCode failed");
+  }
+  return result;
+}
 
 // src/worker.ts
 function buildCodexArgs(spec) {
@@ -311,7 +336,7 @@ function finalizeRun(spec, run, status, exitCode, error) {
     } catch {
     }
   }
-  if (run.threadId) {
+  if (run.threadId && spec.engine !== "opencode") {
     const nativeMetrics = inspectNativeRollout(run.threadId, spec.codexHome);
     if (nativeMetrics) {
       run.compactions = Math.max(run.compactions, nativeMetrics.compactions);
@@ -333,13 +358,11 @@ function finalizeRun(spec, run, status, exitCode, error) {
   if (error) run.error = error;
   saveRun(spec.stateDir, run);
   const dragon = loadDragon(spec.stateDir, spec.scopeKey, spec.dragonName);
-  if (dragon) {
+  if (dragon && dragon.activeRunId === run.runId) {
     if (run.threadId) {
       dragon.threadId = run.threadId;
     }
-    if (dragon.activeRunId === run.runId) {
-      dragon.activeRunId = void 0;
-    }
+    dragon.activeRunId = void 0;
     dragon.lastRunId = run.runId;
     dragon.updatedAt = endedAt;
     saveDragon(spec.stateDir, dragon);
@@ -363,23 +386,36 @@ async function main() {
 `);
     process.exit(2);
   }
+  if (run.status === "stopped") return;
+  const openCode = spec.engine === "opencode";
+  const localBin = import_node_path3.default.join(import_node_os.default.homedir(), ".opencode", "bin", "opencode");
+  const bin = openCode ? process.env.CRD_OPENCODE_BIN || (import_node_fs3.default.existsSync(localBin) ? localBin : "opencode") : spec.codexBin;
   run.workerPid = process.pid;
   run.status = "running";
-  run.lastEvent = "spawning codex";
+  run.lastEvent = "spawning " + (spec.engine ?? "codex");
   run.lastEventAt = (/* @__PURE__ */ new Date()).toISOString();
   saveRun(spec.stateDir, run);
-  const args = buildCodexArgs(spec);
+  const args = openCode ? [
+    "run",
+    "--format",
+    "json",
+    "--agent",
+    "build",
+    "-m",
+    spec.model,
+    ...spec.resumeThreadId ? ["--session", spec.resumeThreadId] : []
+  ] : buildCodexArgs(spec);
   const eventsStream = import_node_fs3.default.createWriteStream(spec.eventsPath, { flags: "a" });
   const stderrStream = import_node_fs3.default.createWriteStream(spec.stderrPath, { flags: "a" });
   let stoppedBySignal = false;
   let finalized = false;
   let lastSaveAt = Date.now();
-  const child = (0, import_node_child_process.spawn)(spec.codexBin, args, {
+  const child = (0, import_node_child_process.spawn)(bin, args, {
     cwd: spec.cwd,
-    env: process.env,
+    env: { ...process.env, PWD: spec.cwd },
     stdio: ["pipe", "pipe", "pipe"]
   });
-  run.codexPid = child.pid;
+  if (!openCode) run.codexPid = child.pid;
   saveRun(spec.stateDir, run);
   const maybeFlushRun = (force = false) => {
     const now = Date.now();
@@ -395,15 +431,19 @@ async function main() {
   const rl = import_node_readline.default.createInterface({ input: child.stdout });
   rl.on("line", (line) => {
     eventsStream.write(line + "\n");
-    const delta = parseCodexExecLine(line);
+    const delta = openCode ? parseOpenCodeLine(line) : parseCodexExecLine(line);
     if (!delta) return;
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     let forceSave = false;
-    if (delta.threadId) {
+    if (delta.threadId && delta.threadId !== run.threadId) {
+      if (openCode && run.threadId) {
+        run.error = "OpenCode returned a different session ID";
+        return;
+      }
       run.threadId = delta.threadId;
       forceSave = true;
       const dragon = loadDragon(spec.stateDir, spec.scopeKey, spec.dragonName);
-      if (dragon && !dragon.threadId) {
+      if (dragon?.activeRunId === run.runId && !dragon.threadId) {
         dragon.threadId = delta.threadId;
         dragon.updatedAt = nowIso;
         saveDragon(spec.stateDir, dragon);
@@ -417,7 +457,7 @@ async function main() {
       run.lastEventAt = nowIso;
     }
     if (delta.agentMessage) {
-      run.lastAgentMessage = delta.agentMessage;
+      run.lastAgentMessage = openCode ? (run.lastAgentMessage ?? "") + delta.agentMessage : delta.agentMessage;
     }
     if (delta.contextTokens !== void 0) {
       run.contextTokens = delta.contextTokens;
@@ -472,7 +512,7 @@ async function main() {
       run,
       "failed",
       null,
-      `Failed to spawn "${spec.codexBin}": ${err.message}`
+      `Failed to spawn "${bin}": ${err.message}`
     );
     process.exit(1);
   });
@@ -484,15 +524,21 @@ async function main() {
     stderrStream.end();
     let status;
     let errMsg = run.error;
-    if (stoppedBySignal) {
+    if (openCode && run.lastAgentMessage) {
+      import_node_fs3.default.writeFileSync(spec.outputPath, run.lastAgentMessage, { mode: 384 });
+    }
+    if (stoppedBySignal || loadRun(spec.stateDir, spec.runId)?.status === "stopped") {
       status = "stopped";
+    } else if (openCode && code === 0 && !run.error && (!run.threadId || !run.lastAgentMessage?.trim())) {
+      status = "failed";
+      errMsg = "OpenCode returned no session ID or reply";
     } else if (code === 0 && !run.error) {
       status = "completed";
     } else {
       status = "failed";
       if (!errMsg) {
         const cleanErr = stderrTail.trim();
-        errMsg = cleanErr ? `Codex exited with code ${code ?? signal}: ${cleanErr.slice(-500)}` : `Codex exited with code ${code ?? signal}`;
+        errMsg = cleanErr ? `${openCode ? "OpenCode" : "Codex"} exited with code ${code ?? signal}: ${cleanErr.slice(-500)}` : `${openCode ? "OpenCode" : "Codex"} exited with code ${code ?? signal}`;
       }
     }
     finalizeRun(spec, run, status, code, errMsg);

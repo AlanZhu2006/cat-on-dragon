@@ -9,6 +9,11 @@ import { validateDragonName } from "./registry.ts";
 import { DragonManager, type DragonRunInput, type ProgressCallback } from "./manager.ts";
 
 const taskFields = {
+  engine: {
+    type: "string",
+    enum: ["codex", "opencode"],
+    description: "Default codex. Only for explicit user requests for DeepSeek, set opencode on each turn. Uses OpenCode Build permissions and pinned DeepSeek. Omit sandbox, networkAccess, model and reasoningEffort.",
+  },
   name: {
     type: "string",
     description:
@@ -26,12 +31,12 @@ const taskFields = {
   fresh: {
     type: "boolean",
     description:
-      "Start a brand-new Codex thread under this dragon name (archiving the old threadId in history) instead of resuming.",
+      "Start a brand-new thread under this dragon name (archiving the old threadId in history) instead of resuming.",
   },
   resumeThreadId: {
     type: "string",
     description:
-      "Optional external Codex threadId (UUID) to adopt and resume directly under this dragon name.",
+      "Optional external Codex threadId or OpenCode ses_ ID to adopt and resume directly under this dragon name.",
   },
   networkAccess: {
     type: "boolean",
@@ -65,7 +70,7 @@ const TOOLS: Tool[] = [
   {
     name: "dragon_run",
     description:
-      "Run Codex in the background and receive results automatically. Use name + prompt for one Dragon, or tasks for parallel Dragons with ONE combined reply. No extra dragon_wait. Names resume by default. Set sandbox=read-only explicitly on every audit turn.",
+      "Run Codex (default) or explicitly requested DeepSeek via OpenCode in the background and receive results automatically. Use name + prompt for one Dragon, or tasks for parallel Dragons with ONE combined reply. No extra dragon_wait. Names resume by default. Set sandbox=read-only explicitly on every Codex audit turn.",
     inputSchema: {
       type: "object",
       properties: {
@@ -207,7 +212,7 @@ function parseTasks(args: Record<string, unknown>): DragonRunInput[] {
     if (item.networkAccess !== undefined && item.sandbox !== "read-only")
       throw new Error("networkAccess requires explicit sandbox=read-only");
     return {
-      name, prompt: item.prompt, cwd: item.cwd ?? args.cwd,
+      name, engine: item.engine, prompt: item.prompt, cwd: item.cwd ?? args.cwd,
       fresh: item.fresh, resumeThreadId: item.resumeThreadId,
       networkAccess: item.networkAccess, sandbox: item.sandbox,
       model: item.model, reasoningEffort: item.reasoningEffort, worktree: item.worktree,
@@ -219,7 +224,7 @@ async function main(): Promise<void> {
   const manager = new DragonManager();
 
   const server = new Server(
-    { name: "cat-on-dragon", version: "0.2.0" },
+    { name: "cat-on-dragon", version: "0.3.0" },
     { capabilities: { tools: {} } }
   );
 

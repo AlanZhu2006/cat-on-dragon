@@ -1,3 +1,5 @@
+export type Engine = "codex" | "opencode";
+
 export type SandboxMode = "read-only" | "workspace-write" | "full-access";
 
 export type SandboxSource = "explicit" | "env" | "host-inherited" | "default";
@@ -18,6 +20,7 @@ export type RunStatus =
   | "stopped";
 
 export interface ThreadHistoryEntry {
+  engine?: Engine;
   threadId: string;
   archivedAt: string;
   reason: "fresh" | "stopped";
@@ -25,6 +28,7 @@ export interface ThreadHistoryEntry {
 }
 
 export interface DragonRecord {
+  engine?: Engine;
   name: string;
   scopeKey: string;
   scopeCwd: string;
@@ -35,7 +39,7 @@ export interface DragonRecord {
   history: ThreadHistoryEntry[];
   activeRunId?: string;
   lastRunId?: string;
-  lastSandbox: SandboxMode;
+  lastSandbox: SandboxMode | "opencode";
   lastModel?: string;
   lastReasoningEffort?: ReasoningEffort;
   createdAt: string;
@@ -43,15 +47,16 @@ export interface DragonRecord {
 }
 
 export interface RunRecord {
+  engine?: Engine;
   runId: string;
   dragonName: string;
   scopeKey: string;
   cwd: string;
   prompt: string;
   sessionMode: "new" | "resume" | "fresh";
-  sandbox: SandboxMode;
+  sandbox: SandboxMode | "opencode";
   networkAccess?: boolean;
-  sandboxSource: SandboxSource;
+  sandboxSource: SandboxSource | "native";
   model?: string;
   reasoningEffort?: ReasoningEffort;
   status: RunStatus;
@@ -77,6 +82,7 @@ export interface RunRecord {
 }
 
 export interface WorkerSpec {
+  engine?: Engine;
   runId: string;
   dragonName: string;
   scopeKey: string;
@@ -87,7 +93,7 @@ export interface WorkerSpec {
   cwd: string;
   prompt: string;
   resumeThreadId?: string;
-  sandbox: SandboxMode;
+  sandbox: SandboxMode | "opencode";
   networkAccess?: boolean;
   model?: string;
   reasoningEffort?: ReasoningEffort;

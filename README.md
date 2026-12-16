@@ -6,7 +6,7 @@
 
 <p align="center">
   <em>A gentle cat holding the reins of a heavy dragon.</em><br />
-  Talk only to <strong>Antigravity (the Cat)</strong>. Let persistent <strong>Codex CLI sessions (the Dragons)</strong> pull the heavy plow behind the scenes.
+  Talk only to <strong>Antigravity (the Cat)</strong>. Let persistent <strong>Codex or OpenCode sessions (the Dragons)</strong> pull the heavy plow behind the scenes.
 </p>
 
 <p align="center">
@@ -23,10 +23,10 @@ Most multi-agent plugins either wrap Codex as a stateless one-shot tool (losing 
 
 **Cat on Dragon** follows the Bitter Lesson and Unix philosophy:
 
-1. **One conversational partner**: you only talk to Antigravity; Codex stays behind a tiny 4-verb control plane.
-2. **Named, persistent Dragons**: each Dragon remembers its Codex `threadId` across turns—and Antigravity decides freely when to `resume`, start `fresh` (keeping old `threadId`s in history), adopt an existing external thread (`resumeThreadId`), or spin up a read-only Dragon for review.
+1. **One conversational partner**: you only talk to Antigravity; both engines stay behind a tiny 4-verb control plane.
+2. **Named, persistent Dragons**: each Dragon remembers its Codex thread or OpenCode session ID across turns—and Antigravity decides freely when to `resume`, start `fresh` (keeping old `threadId`s in history), adopt an existing external thread (`resumeThreadId`), or spin up a read-only Dragon for review.
 3. **Compact replies**: `dragon_run` returns status, duration, context size, compactions and the reply. Use `dragon_status` for diagnostics. Verify changes directly in the workspace.
-4. **Per-turn permissions**: explicit `sandbox` takes precedence over `CRD_DEFAULT_SANDBOX`, then host defaults apply. Set `sandbox: "read-only"` on each audit turn, including resumes.
+4. **Codex per-turn permissions**: explicit `sandbox` takes precedence over `CRD_DEFAULT_SANDBOX`, then host defaults apply. Set `sandbox: "read-only"` on each audit turn, including resumes.
    For public web/API verification add `networkAccess: true` alongside explicit `sandbox: "read-only"` on each turn (requires Codex named permissions). Look for `read-only+network`. This enables outbound requests, not a search tool. Do not send private data.
 
 The plugin bundles [collaboration principles](rules/AGENTS.md) and a [tool guide](skills/cat-on-dragon/SKILL.md). Maintain both here. No separate user rule is required.
@@ -41,6 +41,12 @@ The plugin bundles [collaboration principles](rules/AGENTS.md) and a [tool guide
 </p>
 
 ---
+
+## Choosing an engine
+
+Codex remains the default. When the user explicitly requests DeepSeek, pass `{"name":"review","engine":"opencode","prompt":"Explain the current changes"}` to `dragon_run`. Repeat the engine and name to resume, including inside batch items. Changing engines requires a new name or `fresh: true`. All four tools work with either engine.
+
+Install and authenticate OpenCode separately. The worker pins Build to `opencode-go/deepseek-v4.1-flash` without automatic model fallback or permission approvals. OpenCode uses its own permissions. Codex sandbox, network and reasoning options are rejected. Keep secrets and private media out of prompts. The local registry stores task prompts, events and replies.
 
 ## The Four MCP Verbs
 
@@ -94,6 +100,7 @@ Validate anytime with `agy plugin validate ~/.gemini/config/plugins/cat-on-drago
 
 | Variable | Default | Description |
 |---|---|---|
+| `CRD_OPENCODE_BIN` | `~/.opencode/bin/opencode` or PATH | Optional OpenCode executable path. |
 | `CRD_CODEX_BIN` | `codex` | Codex executable name or path (pass-through; auth stays external). |
 | `CRD_CODEX_ARGS` | *(empty)* | Optional prefix args for wrapper binaries (JSON array or space-separated). |
 | `CRD_DEFAULT_SANDBOX` | *(auto)* | Override default sandbox (`read-only`, `workspace-write`, `full-access`). When unset, inherits `full-access` if host `agy` has `--dangerously-skip-permissions`, else `workspace-write`. |

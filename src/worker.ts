@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
 import fs from "node:fs";
 import readline from "node:readline";
 import {
@@ -8,7 +10,7 @@ import {
   saveDragon,
   saveRun,
 } from "./registry.ts";
-import { inspectNativeRollout, parseCodexExecLine } from "./rollout.ts";
+import { inspectNativeRollout, parseCodexExecLine, parseOpenCodeLine } from "./rollout.ts";
 import type { RunRecord, WorkerSpec } from "./types.ts";
 
 export function buildCodexArgs(spec: WorkerSpec): string[] {
@@ -69,7 +71,7 @@ function finalizeRun(
   }
 
   // Enrich with native Codex rollout metrics (compactions & latest token count)
-  if (run.threadId) {
+  if (run.threadId && spec.engine !== "opencode") {
     const nativeMetrics = inspectNativeRollout(run.threadId, spec.codexHome);
     if (nativeMetrics) {
       run.compactions = Math.max(run.compactions, nativeMetrics.compactions);
@@ -94,13 +96,11 @@ function finalizeRun(
   saveRun(spec.stateDir, run);
 
   const dragon = loadDragon(spec.stateDir, spec.scopeKey, spec.dragonName);
-  if (dragon) {
+  if (dragon && dragon.activeRunId === run.runId) {
     if (run.threadId) {
       dragon.threadId = run.threadId;
     }
-    if (dragon.activeRunId === run.runId) {
-      dragon.activeRunId = undefined;
-    }
+    dragon.activeRunId = undefined;
     dragon.lastRunId = run.runId;
     dragon.updatedAt = endedAt;
     saveDragon(spec.stateDir, dragon);
@@ -126,13 +126,22 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
+  if (run.status === "stopped") return;
+  const openCode = spec.engine === "opencode";
+  const localBin = path.join(os.homedir(), ".opencode", "bin", "opencode");
+  const bin = openCode
+    ? process.env.CRD_OPENCODE_BIN || (fs.existsSync(localBin) ? localBin : "opencode")
+    : spec.codexBin;
   run.workerPid = process.pid;
   run.status = "running";
-  run.lastEvent = "spawning codex";
+  run.lastEvent = "spawning " + (spec.engine ?? "codex");
   run.lastEventAt = new Date().toISOString();
   saveRun(spec.stateDir, run);
 
-  const args = buildCodexArgs(spec);
+  const args = openCode
+    ? ["run", "--format", "json", "--agent", "build", "-m", spec.model!,
+       ...(spec.resumeThreadId ? ["--session", spec.resumeThreadId] : [])]
+    : buildCodexArgs(spec);
   const eventsStream = fs.createWriteStream(spec.eventsPath, { flags: "a" });
   const stderrStream = fs.createWriteStream(spec.stderrPath, { flags: "a" });
 
@@ -140,13 +149,13 @@ async function main(): Promise<void> {
   let finalized = false;
   let lastSaveAt = Date.now();
 
-  const child = spawn(spec.codexBin, args, {
+  const child = spawn(bin, args, {
     cwd: spec.cwd,
-    env: process.env,
+    env: { ...process.env, PWD: spec.cwd },
     stdio: ["pipe", "pipe", "pipe"],
   });
 
-  run.codexPid = child.pid;
+  if (!openCode) run.codexPid = child.pid;
   saveRun(spec.stateDir, run);
 
   const maybeFlushRun = (force = false): void => {
@@ -167,17 +176,21 @@ async function main(): Promise<void> {
   const rl = readline.createInterface({ input: child.stdout });
   rl.on("line", (line) => {
     eventsStream.write(line + "\n");
-    const delta = parseCodexExecLine(line);
+    const delta = openCode ? parseOpenCodeLine(line) : parseCodexExecLine(line);
     if (!delta) return;
 
     const nowIso = new Date().toISOString();
     let forceSave = false;
 
-    if (delta.threadId) {
+    if (delta.threadId && delta.threadId !== run.threadId) {
+      if (openCode && run.threadId) {
+        run.error = "OpenCode returned a different session ID";
+        return;
+      }
       run.threadId = delta.threadId;
       forceSave = true;
       const dragon = loadDragon(spec.stateDir, spec.scopeKey, spec.dragonName);
-      if (dragon && !dragon.threadId) {
+      if (dragon?.activeRunId === run.runId && !dragon.threadId) {
         dragon.threadId = delta.threadId;
         dragon.updatedAt = nowIso;
         saveDragon(spec.stateDir, dragon);
@@ -191,7 +204,7 @@ async function main(): Promise<void> {
       run.lastEventAt = nowIso;
     }
     if (delta.agentMessage) {
-      run.lastAgentMessage = delta.agentMessage;
+      run.lastAgentMessage = openCode ? (run.lastAgentMessage ?? "") + delta.agentMessage : delta.agentMessage;
     }
     if (delta.contextTokens !== undefined) {
       run.contextTokens = delta.contextTokens;
@@ -253,7 +266,7 @@ async function main(): Promise<void> {
       run,
       "failed",
       null,
-      `Failed to spawn "${spec.codexBin}": ${err.message}`
+      `Failed to spawn "${bin}": ${err.message}`
     );
     process.exit(1);
   });
@@ -268,8 +281,14 @@ async function main(): Promise<void> {
     let status: RunRecord["status"];
     let errMsg = run.error;
 
-    if (stoppedBySignal) {
+    if (openCode && run.lastAgentMessage) {
+      fs.writeFileSync(spec.outputPath, run.lastAgentMessage, { mode: 0o600 });
+    }
+    if (stoppedBySignal || loadRun(spec.stateDir, spec.runId)?.status === "stopped") {
       status = "stopped";
+    } else if (openCode && code === 0 && !run.error && (!run.threadId || !run.lastAgentMessage?.trim())) {
+      status = "failed";
+      errMsg = "OpenCode returned no session ID or reply";
     } else if (code === 0 && !run.error) {
       status = "completed";
     } else {
@@ -277,8 +296,8 @@ async function main(): Promise<void> {
       if (!errMsg) {
         const cleanErr = stderrTail.trim();
         errMsg = cleanErr
-          ? `Codex exited with code ${code ?? signal}: ${cleanErr.slice(-500)}`
-          : `Codex exited with code ${code ?? signal}`;
+          ? `${openCode ? "OpenCode" : "Codex"} exited with code ${code ?? signal}: ${cleanErr.slice(-500)}`
+          : `${openCode ? "OpenCode" : "Codex"} exited with code ${code ?? signal}`;
       }
     }
 

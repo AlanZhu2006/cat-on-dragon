@@ -1,8 +1,8 @@
 {
   "name": "cat-on-dragon",
   "displayName": "Cat on Dragon (猫骑龙)",
-  "version": "0.2.0",
-  "description": "A minimal harness letting Antigravity (the Cat) drive persistent Codex sessions (the Dragons) with four clean MCP verbs and automatic host permission inheritance.",
+  "version": "0.3.0",
+  "description": "A minimal harness letting Antigravity (the Cat) drive persistent Codex and opt-in OpenCode sessions (the Dragons) with four clean MCP verbs.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "pengyue",
