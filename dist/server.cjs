@@ -17050,7 +17050,7 @@ var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_path = __toESM(require("node:path"), 1);
 function runGit(cwd, args, timeoutMs = 5e3) {
   try {
-    return (0, import_node_child_process.execFileSync)("git", args, {
+    return (0, import_node_child_process.execFileSync)("git", ["-c", "safe.directory=*", ...args], {
       cwd,
       encoding: "utf8",
       timeout: timeoutMs,
@@ -17078,23 +17078,31 @@ function createDragonWorktree(cwd, dragonName, stateDir) {
   const worktreesDir = import_node_path.default.join(stateDir, "worktrees");
   import_node_fs.default.mkdirSync(worktreesDir, { recursive: true });
   const worktreePath = import_node_path.default.join(worktreesDir, `${safeName}-${hash}`);
-  (0, import_node_child_process.execFileSync)("git", ["worktree", "add", "--detach", worktreePath, "HEAD"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-    timeout: 15e3,
-    stdio: ["ignore", "pipe", "pipe"]
-  });
+  (0, import_node_child_process.execFileSync)(
+    "git",
+    ["-c", "safe.directory=*", "worktree", "add", "--detach", worktreePath, "HEAD"],
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: 15e3,
+      stdio: ["ignore", "pipe", "pipe"]
+    }
+  );
   return { repoRoot, worktreePath };
 }
 function removeDragonWorktree(repoRoot, worktreePath) {
   if (!import_node_fs.default.existsSync(worktreePath)) return false;
   try {
-    (0, import_node_child_process.execFileSync)("git", ["worktree", "remove", "--force", worktreePath], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      timeout: 15e3,
-      stdio: ["ignore", "pipe", "pipe"]
-    });
+    (0, import_node_child_process.execFileSync)(
+      "git",
+      ["-c", "safe.directory=*", "worktree", "remove", "--force", worktreePath],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        timeout: 15e3,
+        stdio: ["ignore", "pipe", "pipe"]
+      }
+    );
     return true;
   } catch {
     return false;
@@ -17456,6 +17464,18 @@ function computeIdleSeconds(run) {
   const ref = run.lastEventAt || run.startedAt;
   return Math.max(0, Math.round((Date.now() - new Date(ref).getTime()) / 1e3));
 }
+var CONTEXT_HYGIENE_TOKENS = 16e4;
+function getContextHygieneHint(run) {
+  const reasons = [];
+  if ((run.contextTokens ?? 0) >= CONTEXT_HYGIENE_TOKENS) {
+    reasons.push(`context=${formatTokens(run.contextTokens)} >= 160k`);
+  }
+  if (run.compactions >= 1) {
+    reasons.push(`compactions=${run.compactions}`);
+  }
+  if (reasons.length === 0) return null;
+  return `context hygiene (${reasons.join(", ")}): consider fresh=true on next turn`;
+}
 function waitForExit(children, delay, signal) {
   return new Promise((resolve) => {
     function done() {
@@ -17475,6 +17495,10 @@ function formatRunReport(dragon, run, maxOutputChars = 12e3) {
   const lines = [
     `${dragon.name} | ${run.status.toUpperCase()} | ${elapsed} | ${run.sessionMode} \xB7 ${run.engine ?? "codex"} ${run.model ?? "default"} \xB7 ${run.sandbox}${run.networkAccess ? "+network" : ""} | context=${formatTokens(run.contextTokens)} | compactions=${run.compactions}`
   ];
+  const hygieneHint = getContextHygieneHint(run);
+  if (hygieneHint) {
+    lines.push(`Warning: ${hygieneHint}`);
+  }
   if (run.status === "failed" || run.error) {
     lines.push(run.error || `Process exited with code ${run.exitCode ?? "unknown"}.`);
     lines.push(`Logs: ${run.eventsPath}`, `Stderr: ${run.stderrPath}`);
@@ -17578,10 +17602,38 @@ var DragonManager = class {
       throw new Error("Session ID does not match engine");
     }
     const model = isOpenCode ? DEEPSEEK_MODEL : input.model;
-    if (input.networkAccess !== void 0 && input.sandbox !== "read-only") {
+    const explicitSandbox = isOpenCode ? void 0 : normalizeSandbox(input.sandbox);
+    if (!isOpenCode && input.sandbox !== void 0 && !explicitSandbox) {
+      throw new Error(
+        `Invalid sandbox "${input.sandbox}". Expected "read-only", "workspace-write", or "full-access".`
+      );
+    }
+    const isLockedReadOnly = !isOpenCode && Boolean(dragon?.lockedReadOnly);
+    if (isLockedReadOnly && !input.fresh && explicitSandbox && explicitSandbox !== "read-only") {
+      throw new Error(
+        `Dragon "${name}" is locked to read-only. Create a new write-enabled dragon or pass fresh=true with an explicit sandbox to re-provision.`
+      );
+    }
+    let sandbox;
+    let sandboxSource;
+    if (isOpenCode) {
+      sandbox = "opencode";
+      sandboxSource = "native";
+    } else if (isLockedReadOnly && !explicitSandbox) {
+      sandbox = "read-only";
+      sandboxSource = "locked-read-only";
+    } else {
+      const resolved = resolveSandbox(
+        explicitSandbox,
+        this.env,
+        this.config.hostPermission
+      );
+      sandbox = resolved.sandbox;
+      sandboxSource = resolved.source;
+    }
+    if (input.networkAccess !== void 0 && !(explicitSandbox === "read-only" || isLockedReadOnly && sandbox === "read-only")) {
       throw new Error("networkAccess requires explicit sandbox=read-only");
     }
-    const { sandbox, source: sandboxSource } = isOpenCode ? { sandbox: "opencode", source: "native" } : resolveSandbox(input.sandbox, this.env, this.config.hostPermission);
     let sessionMode = "new";
     let resumeThreadId = input.resumeThreadId?.trim() || void 0;
     if (!dragon) {
@@ -17604,6 +17656,7 @@ var DragonManager = class {
         threadId: resumeThreadId,
         history: [],
         lastSandbox: sandbox,
+        lockedReadOnly: !isOpenCode && explicitSandbox === "read-only" ? true : void 0,
         lastReasoningEffort: input.reasoningEffort,
         createdAt: nowIso,
         updatedAt: nowIso
@@ -17627,6 +17680,9 @@ var DragonManager = class {
         dragon.cwd = baseCwd;
       }
       dragon.lastSandbox = sandbox;
+      if (!isOpenCode && explicitSandbox === "read-only") {
+        dragon.lockedReadOnly = true;
+      }
       if (input.reasoningEffort !== void 0) {
         dragon.lastReasoningEffort = input.reasoningEffort;
       }
@@ -17650,6 +17706,13 @@ var DragonManager = class {
         dragon.cwd = baseCwd;
       }
       dragon.lastSandbox = sandbox;
+      if (isOpenCode) {
+        dragon.lockedReadOnly = void 0;
+      } else if (explicitSandbox === "read-only" || isLockedReadOnly && !explicitSandbox) {
+        dragon.lockedReadOnly = true;
+      } else if (explicitSandbox) {
+        dragon.lockedReadOnly = void 0;
+      }
       if (input.reasoningEffort !== void 0) {
         dragon.lastReasoningEffort = input.reasoningEffort;
       }
@@ -17663,6 +17726,9 @@ var DragonManager = class {
         sessionMode = "new";
       }
       dragon.lastSandbox = sandbox;
+      if (!isOpenCode && explicitSandbox === "read-only") {
+        dragon.lockedReadOnly = true;
+      }
       if (input.reasoningEffort !== void 0) {
         dragon.lastReasoningEffort = input.reasoningEffort;
       }
@@ -17759,7 +17825,7 @@ var DragonManager = class {
     run.workerPid = workerChild.pid;
     saveRun(this.config.stateDir, run);
     const summaryLines = [
-      `${name} started (${sessionMode}, ${sandbox}${run.networkAccess ? "+network" : ""}) in ${dragon.cwd}`,
+      `${name} started (${sessionMode}, ${sandbox}${run.networkAccess ? "+network" : ""}${dragon.lockedReadOnly ? ", locked" : ""}) in ${dragon.cwd}`,
       ...peerNotes.length ? [
         `- **note**: other active dragon(s) sharing this cwd: ${peerNotes.join(", ")} (non-blocking)`
       ] : []
@@ -17878,11 +17944,15 @@ var DragonManager = class {
       if (reconciled) {
         const idle = computeIdleSeconds(reconciled);
         lines.push(
-          `- **Latest run**: \`${reconciled.runId}\` | status=${reconciled.status} | sandbox=${reconciled.sandbox}${reconciled.networkAccess ? "+network" : ""} (${reconciled.sandboxSource}) | steps=${reconciled.stepCount} | idle=${idle}s | lastEvent=${reconciled.lastEvent || "\u2014"}`
+          `- **Latest run**: \`${reconciled.runId}\` | status=${reconciled.status} | sandbox=${reconciled.sandbox}${reconciled.networkAccess ? "+network" : ""} (${reconciled.sandboxSource}${dragon.lockedReadOnly ? ", locked" : ""}) | steps=${reconciled.stepCount} | idle=${idle}s | lastEvent=${reconciled.lastEvent || "\u2014"}`
         );
         lines.push(
           `- **Context**: tokens=${formatTokens(reconciled.contextTokens)} | cached=${formatTokens(reconciled.cachedInputTokens)} | out=${formatTokens(reconciled.outputTokens)} | compactions=${reconciled.compactions}`
         );
+        const hygieneHint = getContextHygieneHint(reconciled);
+        if (hygieneHint) {
+          lines.push(`- **Hygiene**: \u26A0\uFE0F ${hygieneHint}`);
+        }
         lines.push(`- **Logs**: \`${reconciled.eventsPath}\``);
         if (reconciled.error) lines.push(`- **Error**: ${reconciled.error}`);
         if (isTerminalStatus(reconciled.status) && reconciled.lastAgentMessage) {
@@ -17890,6 +17960,13 @@ var DragonManager = class {
           const body = reconciled.lastAgentMessage.length > cap ? `${reconciled.lastAgentMessage.slice(0, cap)}
 ... [truncated]` : reconciled.lastAgentMessage;
           lines.push("", "### Last Reply", body);
+        } else if (!isTerminalStatus(reconciled.status) && reconciled.lastAgentMessage) {
+          const preview = reconciled.lastAgentMessage.replace(/\s+/g, " ").trim();
+          if (preview) {
+            lines.push(
+              `- **Last note**: ${preview.length > 200 ? `${preview.slice(0, 200)}...` : preview}`
+            );
+          }
         }
       }
       return { text: lines.join("\n") };
@@ -17909,10 +17986,12 @@ var DragonManager = class {
       const r = d.activeRunId ? loadRun(this.config.stateDir, d.activeRunId) : d.lastRunId ? loadRun(this.config.stateDir, d.lastRunId) : null;
       const rec = r ? this.enrichLiveMetrics(reconcileRun(this.config.stateDir, r)) : null;
       const statusStr = rec ? isTerminalStatus(rec.status) ? rec.status : `${rec.status} (idle ${computeIdleSeconds(rec)}s)` : "idle";
-      const ctxStr = rec ? `${formatTokens(rec.contextTokens)}${rec.compactions > 0 ? ` / c${rec.compactions}` : ""}` : "\u2014";
+      const hygieneFlag = rec && getContextHygieneHint(rec) ? " \u26A0\uFE0F" : "";
+      const ctxStr = rec ? `${formatTokens(rec.contextTokens)}${rec.compactions > 0 ? ` / c${rec.compactions}` : ""}${hygieneFlag}` : "\u2014";
+      const sandboxStr = `${d.lastSandbox}${rec?.networkAccess ? "+network" : ""}${d.lockedReadOnly ? " (locked)" : ""}`;
       const threadStr = d.threadId ? `\`${d.threadId.slice(0, 8)}...\`` : "\u2014";
       rows.push(
-        `| **${d.name}** | ${statusStr} | ${rec?.stepCount ?? 0} | ${ctxStr} | ${d.lastSandbox}${rec?.networkAccess ? "+network" : ""} | ${threadStr} |`
+        `| **${d.name}** | ${statusStr} | ${rec?.stepCount ?? 0} | ${ctxStr} | ${sandboxStr} | ${threadStr} |`
       );
     }
     return { text: rows.join("\n") };
@@ -18003,12 +18082,12 @@ var taskFields = {
   },
   networkAccess: {
     type: "boolean",
-    description: "Set true with explicit sandbox=read-only for online research, paper or API verification via HTTP. Repeat on resume. Local audits stay offline."
+    description: "Set true with sandbox=read-only (or on an existing read-only-locked Codex dragon) for online research, paper or API verification via HTTP. Local audits stay offline."
   },
   sandbox: {
     type: "string",
     enum: ["read-only", "workspace-write", "full-access"],
-    description: "Overrides CRD_DEFAULT_SANDBOX and host defaults for this turn only. Use read-only explicitly for audits."
+    description: "Overrides CRD_DEFAULT_SANDBOX and host defaults. Codex dragons created with sandbox=read-only stay sticky-locked to read-only across resumes and fresh=true unless explicitly re-provisioned with fresh=true and a write sandbox."
   },
   model: {
     type: "string",
@@ -18016,8 +18095,8 @@ var taskFields = {
   },
   reasoningEffort: {
     type: "string",
-    enum: ["minimal", "low", "medium", "high", "xhigh", "ultra"],
-    description: "Optional reasoning effort override for this turn (e.g. 'high' for hard design/audits, 'medium' for routine coding)."
+    enum: ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+    description: "Optional reasoning effort override for this turn (e.g. 'high'/'xhigh' for routine coding, 'max' for hard design/audits, 'persistent' for >1h tasks)."
   },
   worktree: {
     type: "boolean",
@@ -18027,7 +18106,7 @@ var taskFields = {
 var TOOLS = [
   {
     name: "dragon_run",
-    description: "Run Codex (default) or explicitly requested DeepSeek via OpenCode in the background and receive results automatically. Use name + prompt for one Dragon, or tasks for parallel Dragons with ONE combined reply. No extra dragon_wait. Names resume by default. Set sandbox=read-only explicitly on every Codex audit turn.",
+    description: "Run Codex (default) or explicitly requested DeepSeek via OpenCode in the background and receive results automatically. Use name + prompt for one Dragon, or tasks for parallel Dragons with ONE combined reply. No extra dragon_wait. Names resume by default. Codex dragons started with sandbox=read-only stay sticky-locked to read-only across resumes and fresh=true.",
     inputSchema: {
       type: "object",
       properties: {

@@ -5,7 +5,7 @@ import path from "node:path";
 
 function runGit(cwd: string, args: string[], timeoutMs = 5000): string | null {
   try {
-    return execFileSync("git", args, {
+    return execFileSync("git", ["-c", "safe.directory=*", ...args], {
       cwd,
       encoding: "utf8",
       timeout: timeoutMs,
@@ -44,12 +44,16 @@ export function createDragonWorktree(
   fs.mkdirSync(worktreesDir, { recursive: true });
   const worktreePath = path.join(worktreesDir, `${safeName}-${hash}`);
 
-  execFileSync("git", ["worktree", "add", "--detach", worktreePath, "HEAD"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-    timeout: 15000,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  execFileSync(
+    "git",
+    ["-c", "safe.directory=*", "worktree", "add", "--detach", worktreePath, "HEAD"],
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: 15000,
+      stdio: ["ignore", "pipe", "pipe"],
+    }
+  );
 
   return { repoRoot, worktreePath };
 }
@@ -60,12 +64,16 @@ export function removeDragonWorktree(
 ): boolean {
   if (!fs.existsSync(worktreePath)) return false;
   try {
-    execFileSync("git", ["worktree", "remove", "--force", worktreePath], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      timeout: 15000,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    execFileSync(
+      "git",
+      ["-c", "safe.directory=*", "worktree", "remove", "--force", worktreePath],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        timeout: 15000,
+        stdio: ["ignore", "pipe", "pipe"],
+      }
+    );
     return true;
   } catch {
     return false;
