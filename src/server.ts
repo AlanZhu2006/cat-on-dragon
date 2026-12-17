@@ -210,8 +210,6 @@ function parseTasks(args: Record<string, unknown>): DragonRunInput[] {
       if (typeof item[key] !== field.type || ("enum" in field && !field.enum.includes(item[key])))
         throw new Error("Invalid " + key + " for " + name);
     }
-    if (item.networkAccess !== undefined && item.sandbox !== "read-only")
-      throw new Error("networkAccess requires explicit sandbox=read-only");
     return {
       name, engine: item.engine, prompt: item.prompt, cwd: item.cwd ?? args.cwd,
       fresh: item.fresh, resumeThreadId: item.resumeThreadId,

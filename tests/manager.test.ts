@@ -369,7 +369,7 @@ test("sticky read-only lock, reasoning efforts, and context hygiene warnings", a
     assert.match(hint!, /compactions=1/);
 
     const report = formatRunReport(rFreshLocked.dragon, runRec);
-    assert.match(report, /Warning: context hygiene/);
+    assert.match(report, /⚠️ context hygiene/);
 
     const detail = manager.dragonStatus({ name: "inspect-gate", cwd: repoDir }).text;
     assert.match(detail, /locked/);
@@ -378,6 +378,47 @@ test("sticky read-only lock, reasoning efforts, and context hygiene warnings", a
     const table = manager.dragonStatus({ cwd: repoDir }).text;
     assert.match(table, /read-only \(locked\)/);
     assert.match(table, /⚠️/);
+
+    // Option-shaped session ID rejected
+    assert.throws(
+      () =>
+        manager.dragonRun({
+          name: "bad-tid",
+          cwd: repoDir,
+          resumeThreadId: "--help",
+          prompt: "bad",
+        }),
+      /Invalid session ID/
+    );
+
+    // Concurrent or write-escalating adoption of a locked thread under a different name is rejected
+    const lockedTid = loadDragon(stateDir, resolveScope(repoDir).scopeKey, "inspect-gate")!.threadId!;
+    assert.throws(
+      () =>
+        manager.dragonRun({
+          name: "bypass-lock",
+          cwd: repoDir,
+          resumeThreadId: lockedTid,
+          sandbox: "full-access",
+          prompt: "try bypass",
+        }),
+      /locked to read-only/
+    );
+
+    // Legacy pre-lock read-only dragon (lockedReadOnly undefined) remains protected on upgrade
+    const legacyRec = loadDragon(stateDir, resolveScope(repoDir).scopeKey, "inspect-gate")!;
+    delete legacyRec.lockedReadOnly;
+    const legacyPath = path.join(stateDir, "dragons", resolveScope(repoDir).scopeKey, "inspect-gate.json");
+    fs.writeFileSync(legacyPath, JSON.stringify(legacyRec, null, 2));
+    const rLegacy = manager.dragonRun({
+      name: "inspect-gate",
+      cwd: repoDir,
+      prompt: "resume legacy read-only",
+    });
+    assert.equal(rLegacy.run.sandbox, "read-only");
+    assert.equal(rLegacy.run.sandboxSource, "locked-read-only");
+    assert.equal(rLegacy.dragon.lockedReadOnly, true);
+    await manager.dragonWait({ names: ["inspect-gate"], cwd: repoDir, timeoutSeconds: 15 });
 
     // Explicit fresh=true + write sandbox intentionally unlocks
     const rUnlock = manager.dragonRun({

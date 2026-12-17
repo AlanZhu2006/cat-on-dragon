@@ -297,6 +297,17 @@ test("sticky read-only lock holds across batch runs and clears cleanly on fresh 
   assert.match(first, /exec-1 \| COMPLETED/);
   assert.match(await call("dragon_status", { name: "inspect-1" }), /locked/);
 
+  // Locked read-only dragon accepts networkAccess=true without repeating sandbox, both standalone and in a batch
+  const netResume = await call("dragon_run", {
+    tasks: [
+      { name: "inspect-1", prompt: "audit-online", networkAccess: true },
+      { name: "exec-1", prompt: "build-2" },
+    ],
+  });
+  assert.match(netResume, /inspect-1 \| COMPLETED/);
+  assert.match(netResume, /read-only\+network/);
+  assert.match(netResume, /exec-1 \| COMPLETED/);
+
   // In-place escalation rejected
   const escalated = await call("dragon_run", {
     name: "inspect-1",
@@ -314,5 +325,7 @@ test("sticky read-only lock holds across batch runs and clears cleanly on fresh 
   });
   assert.match(switched, /inspect-1 \| COMPLETED/);
   assert.match(switched, /reply-deepseek-review/);
-  assert.doesNotMatch(await call("dragon_status", { name: "inspect-1" }), /\(locked\)/);
+  const switchedStatus = await call("dragon_status", { name: "inspect-1" });
+  assert.match(switchedStatus, /sandbox=opencode \(native\)/);
+  assert.doesNotMatch(switchedStatus, /locked/);
 });

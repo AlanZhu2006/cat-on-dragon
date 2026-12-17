@@ -17050,7 +17050,7 @@ var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_path = __toESM(require("node:path"), 1);
 function runGit(cwd, args, timeoutMs = 5e3) {
   try {
-    return (0, import_node_child_process.execFileSync)("git", ["-c", "safe.directory=*", ...args], {
+    return (0, import_node_child_process.execFileSync)("git", args, {
       cwd,
       encoding: "utf8",
       timeout: timeoutMs,
@@ -17078,31 +17078,23 @@ function createDragonWorktree(cwd, dragonName, stateDir) {
   const worktreesDir = import_node_path.default.join(stateDir, "worktrees");
   import_node_fs.default.mkdirSync(worktreesDir, { recursive: true });
   const worktreePath = import_node_path.default.join(worktreesDir, `${safeName}-${hash}`);
-  (0, import_node_child_process.execFileSync)(
-    "git",
-    ["-c", "safe.directory=*", "worktree", "add", "--detach", worktreePath, "HEAD"],
-    {
-      cwd: repoRoot,
-      encoding: "utf8",
-      timeout: 15e3,
-      stdio: ["ignore", "pipe", "pipe"]
-    }
-  );
+  (0, import_node_child_process.execFileSync)("git", ["worktree", "add", "--detach", worktreePath, "HEAD"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    timeout: 15e3,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
   return { repoRoot, worktreePath };
 }
 function removeDragonWorktree(repoRoot, worktreePath) {
   if (!import_node_fs.default.existsSync(worktreePath)) return false;
   try {
-    (0, import_node_child_process.execFileSync)(
-      "git",
-      ["-c", "safe.directory=*", "worktree", "remove", "--force", worktreePath],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-        timeout: 15e3,
-        stdio: ["ignore", "pipe", "pipe"]
-      }
-    );
+    (0, import_node_child_process.execFileSync)("git", ["worktree", "remove", "--force", worktreePath], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: 15e3,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
     return true;
   } catch {
     return false;
@@ -17497,7 +17489,7 @@ function formatRunReport(dragon, run, maxOutputChars = 12e3) {
   ];
   const hygieneHint = getContextHygieneHint(run);
   if (hygieneHint) {
-    lines.push(`Warning: ${hygieneHint}`);
+    lines.push(`\u26A0\uFE0F ${hygieneHint}`);
   }
   if (run.status === "failed" || run.error) {
     lines.push(run.error || `Process exited with code ${run.exitCode ?? "unknown"}.`);
@@ -17540,6 +17532,19 @@ var DragonManager = class {
       cachedInputTokens: live.cachedInputTokens ?? run.cachedInputTokens,
       outputTokens: live.outputTokens ?? run.outputTokens
     };
+  }
+  isDragonLockedReadOnly(dragon) {
+    if (!dragon) return false;
+    if (dragon.lockedReadOnly === true) return true;
+    if (dragon.lockedReadOnly === false) return false;
+    if ((dragon.engine ?? "codex") !== "codex" || dragon.lastSandbox !== "read-only") {
+      return false;
+    }
+    if (!dragon.lastRunId) return false;
+    const lastRun = loadRun(this.config.stateDir, dragon.lastRunId);
+    return Boolean(
+      lastRun && lastRun.sandbox === "read-only" && (lastRun.sandboxSource === "explicit" || lastRun.sandboxSource === "locked-read-only")
+    );
   }
   resolveTargetDragon(name, cwd) {
     const cleanName = validateDragonName(name);
@@ -17598,8 +17603,14 @@ var DragonManager = class {
     if (isOpenCode && (input.sandbox !== void 0 || input.networkAccess !== void 0 || input.reasoningEffort || input.extraArgs || input.model && input.model !== DEEPSEEK_MODEL)) {
       throw new Error("OpenCode uses native permissions and pinned DeepSeek. Omit Codex options.");
     }
-    if (input.resumeThreadId && isOpenCode !== /^ses_[a-zA-Z0-9_-]+$/.test(input.resumeThreadId.trim())) {
-      throw new Error("Session ID does not match engine");
+    if (input.resumeThreadId) {
+      const trimmedTid = input.resumeThreadId.trim();
+      if (!trimmedTid || trimmedTid.startsWith("-") || /\s/.test(trimmedTid)) {
+        throw new Error("Invalid session ID");
+      }
+      if (isOpenCode !== /^ses_[a-zA-Z0-9_-]+$/.test(trimmedTid)) {
+        throw new Error("Session ID does not match engine");
+      }
     }
     const model = isOpenCode ? DEEPSEEK_MODEL : input.model;
     const explicitSandbox = isOpenCode ? void 0 : normalizeSandbox(input.sandbox);
@@ -17608,7 +17619,7 @@ var DragonManager = class {
         `Invalid sandbox "${input.sandbox}". Expected "read-only", "workspace-write", or "full-access".`
       );
     }
-    const isLockedReadOnly = !isOpenCode && Boolean(dragon?.lockedReadOnly);
+    const isLockedReadOnly = !isOpenCode && this.isDragonLockedReadOnly(dragon);
     if (isLockedReadOnly && !input.fresh && explicitSandbox && explicitSandbox !== "read-only") {
       throw new Error(
         `Dragon "${name}" is locked to read-only. Create a new write-enabled dragon or pass fresh=true with an explicit sandbox to re-provision.`
@@ -17636,6 +17647,27 @@ var DragonManager = class {
     }
     let sessionMode = "new";
     let resumeThreadId = input.resumeThreadId?.trim() || void 0;
+    const effectiveThreadId = resumeThreadId || (!input.fresh ? dragon?.threadId : void 0);
+    if (effectiveThreadId) {
+      for (const other of listDragons(this.config.stateDir)) {
+        if (other.scopeKey === scopeKey && other.name === name) continue;
+        if ((other.engine ?? "codex") !== engine) continue;
+        if (other.threadId !== effectiveThreadId) continue;
+        if (other.activeRunId) {
+          const otherRun = loadRun(this.config.stateDir, other.activeRunId);
+          if (otherRun && !isTerminalStatus(reconcileRun(this.config.stateDir, otherRun).status)) {
+            throw new Error(
+              `Thread "${effectiveThreadId}" is already active under dragon "${other.name}". Wait for or stop it before resuming.`
+            );
+          }
+        }
+        if (!isOpenCode && this.isDragonLockedReadOnly(other) && sandbox !== "read-only") {
+          throw new Error(
+            `Thread "${effectiveThreadId}" is locked to read-only under dragon "${other.name}". Resume it with sandbox="read-only" or start a fresh thread.`
+          );
+        }
+      }
+    }
     if (!dragon) {
       let effectiveCwd = baseCwd;
       let worktreePath;
@@ -17680,7 +17712,7 @@ var DragonManager = class {
         dragon.cwd = baseCwd;
       }
       dragon.lastSandbox = sandbox;
-      if (!isOpenCode && explicitSandbox === "read-only") {
+      if (!isOpenCode && (explicitSandbox === "read-only" || isLockedReadOnly)) {
         dragon.lockedReadOnly = true;
       }
       if (input.reasoningEffort !== void 0) {
@@ -17726,7 +17758,7 @@ var DragonManager = class {
         sessionMode = "new";
       }
       dragon.lastSandbox = sandbox;
-      if (!isOpenCode && explicitSandbox === "read-only") {
+      if (!isOpenCode && (explicitSandbox === "read-only" || isLockedReadOnly)) {
         dragon.lockedReadOnly = true;
       }
       if (input.reasoningEffort !== void 0) {
@@ -18237,8 +18269,6 @@ function parseTasks(args) {
       if (typeof item[key] !== field.type || "enum" in field && !field.enum.includes(item[key]))
         throw new Error("Invalid " + key + " for " + name);
     }
-    if (item.networkAccess !== void 0 && item.sandbox !== "read-only")
-      throw new Error("networkAccess requires explicit sandbox=read-only");
     return {
       name,
       engine: item.engine,

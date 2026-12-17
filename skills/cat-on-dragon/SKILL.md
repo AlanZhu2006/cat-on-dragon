@@ -31,14 +31,14 @@ For independent work, use one call with `tasks: [{name, prompt, ...}, ...]` for 
 
 ## Optional parallel role prefixes
 
-When running multi-Dragon workflows (for example via `dragon_run(tasks: [...])`), optional role prefixes keep `dragon_status()` legible and enforce clean write boundaries:
+When running multi-Dragon workflows (for example via `dragon_run(tasks: [...])`), optional naming prefixes keep `dragon_status()` legible—note these are **naming conventions only** (always pass the matching `sandbox`, `networkAccess`, or `worktree` flags explicitly):
 
-| Prefix | Typical Sandbox | Ownership |
+| Prefix | Required Explicit Flags | Ownership |
 |---|---|---|
 | `exec-*` | default (write) | Mainline implementation, builds, and local verification. |
-| `inspect-*` | `read-only` (sticky-locked, offline) | Independent red-team audit; reports evidence-backed findings without editing files. |
-| `scout-*` | `read-only` + `networkAccess: true` | Public docs, literature, and API verification with source URLs. |
-| `bench-*` | default + `worktree: true` | Isolated tests, eval harnesses, or prep off the critical path. |
+| `inspect-*` | `sandbox: "read-only"` (offline, sticky-locked) | Independent red-team audit; reports evidence-backed findings without editing files. |
+| `scout-*` | `sandbox: "read-only", networkAccess: true` | Public docs, literature, and API verification with source URLs. |
+| `bench-*` | `worktree: true` (or disjoint dir) | Isolated tests, eval harnesses, or prep off the critical path. |
 | `submit-*` / `ops-*` | default (scoped to ops/scripts) | Optional single-owner external job submission, scheduling, or deploy specialist that reads local runbooks and runs deterministic preflight checks before submitting, never modifying application source code. |
 
 ## Wait and recover

@@ -152,7 +152,7 @@ export function formatRunReport(
 
   const hygieneHint = getContextHygieneHint(run);
   if (hygieneHint) {
-    lines.push(`Warning: ${hygieneHint}`);
+    lines.push(`⚠️ ${hygieneHint}`);
   }
 
   if (run.status === "failed" || run.error) {
@@ -204,6 +204,23 @@ export class DragonManager {
       cachedInputTokens: live.cachedInputTokens ?? run.cachedInputTokens,
       outputTokens: live.outputTokens ?? run.outputTokens,
     };
+  }
+
+  private isDragonLockedReadOnly(dragon: DragonRecord | null): boolean {
+    if (!dragon) return false;
+    if (dragon.lockedReadOnly === true) return true;
+    if (dragon.lockedReadOnly === false) return false;
+    // Upgrade migration: preserve explicit read-only protection for pre-lock records
+    if ((dragon.engine ?? "codex") !== "codex" || dragon.lastSandbox !== "read-only") {
+      return false;
+    }
+    if (!dragon.lastRunId) return false;
+    const lastRun = loadRun(this.config.stateDir, dragon.lastRunId);
+    return Boolean(
+      lastRun &&
+        lastRun.sandbox === "read-only" &&
+        (lastRun.sandboxSource === "explicit" || lastRun.sandboxSource === "locked-read-only")
+    );
   }
 
   private resolveTargetDragon(
@@ -280,8 +297,14 @@ export class DragonManager {
         input.reasoningEffort || input.extraArgs || (input.model && input.model !== DEEPSEEK_MODEL))) {
       throw new Error("OpenCode uses native permissions and pinned DeepSeek. Omit Codex options.");
     }
-    if (input.resumeThreadId && isOpenCode !== /^ses_[a-zA-Z0-9_-]+$/.test(input.resumeThreadId.trim())) {
-      throw new Error("Session ID does not match engine");
+    if (input.resumeThreadId) {
+      const trimmedTid = input.resumeThreadId.trim();
+      if (!trimmedTid || trimmedTid.startsWith("-") || /\s/.test(trimmedTid)) {
+        throw new Error("Invalid session ID");
+      }
+      if (isOpenCode !== /^ses_[a-zA-Z0-9_-]+$/.test(trimmedTid)) {
+        throw new Error("Session ID does not match engine");
+      }
     }
     const model = isOpenCode ? DEEPSEEK_MODEL : input.model;
     const explicitSandbox = isOpenCode ? undefined : normalizeSandbox(input.sandbox);
@@ -291,7 +314,7 @@ export class DragonManager {
       );
     }
 
-    const isLockedReadOnly = !isOpenCode && Boolean(dragon?.lockedReadOnly);
+    const isLockedReadOnly = !isOpenCode && this.isDragonLockedReadOnly(dragon);
     if (
       isLockedReadOnly &&
       !input.fresh &&
@@ -333,6 +356,27 @@ export class DragonManager {
 
     let sessionMode: RunRecord["sessionMode"] = "new";
     let resumeThreadId: string | undefined = input.resumeThreadId?.trim() || undefined;
+    const effectiveThreadId = resumeThreadId || (!input.fresh ? dragon?.threadId : undefined);
+    if (effectiveThreadId) {
+      for (const other of listDragons(this.config.stateDir)) {
+        if (other.scopeKey === scopeKey && other.name === name) continue;
+        if ((other.engine ?? "codex") !== engine) continue;
+        if (other.threadId !== effectiveThreadId) continue;
+        if (other.activeRunId) {
+          const otherRun = loadRun(this.config.stateDir, other.activeRunId);
+          if (otherRun && !isTerminalStatus(reconcileRun(this.config.stateDir, otherRun).status)) {
+            throw new Error(
+              `Thread "${effectiveThreadId}" is already active under dragon "${other.name}". Wait for or stop it before resuming.`
+            );
+          }
+        }
+        if (!isOpenCode && this.isDragonLockedReadOnly(other) && sandbox !== "read-only") {
+          throw new Error(
+            `Thread "${effectiveThreadId}" is locked to read-only under dragon "${other.name}". Resume it with sandbox="read-only" or start a fresh thread.`
+          );
+        }
+      }
+    }
 
     if (!dragon) {
       let effectiveCwd = baseCwd;
@@ -380,7 +424,7 @@ export class DragonManager {
         dragon.cwd = baseCwd;
       }
       dragon.lastSandbox = sandbox;
-      if (!isOpenCode && explicitSandbox === "read-only") {
+      if (!isOpenCode && (explicitSandbox === "read-only" || isLockedReadOnly)) {
         dragon.lockedReadOnly = true;
       }
       if (input.reasoningEffort !== undefined) {
@@ -427,7 +471,7 @@ export class DragonManager {
         sessionMode = "new";
       }
       dragon.lastSandbox = sandbox;
-      if (!isOpenCode && explicitSandbox === "read-only") {
+      if (!isOpenCode && (explicitSandbox === "read-only" || isLockedReadOnly)) {
         dragon.lockedReadOnly = true;
       }
       if (input.reasoningEffort !== undefined) {
